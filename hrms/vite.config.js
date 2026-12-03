@@ -5,6 +5,8 @@ import react from '@vitejs/plugin-react';
 // under any repository name or sub-folder.
 export default defineConfig({
   base: './',
+  // Accept both VITE_* and NEXT_PUBLIC_* names for the Supabase URL and publishable key.
+  envPrefix: ['VITE_', 'NEXT_PUBLIC_'],
   plugins: [react()],
   build: {
     outDir: 'dist',
