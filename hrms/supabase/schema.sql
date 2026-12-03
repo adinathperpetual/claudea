@@ -143,7 +143,7 @@ create table if not exists public.payslips (
 -- ---------------------------------------------------------------------
 
 create or replace function public.today_ist() returns date
-language sql stable as $$ select (now() at time zone 'Asia/Kolkata')::date $$;
+language sql stable set search_path = '' as $$ select (now() at time zone 'Asia/Kolkata')::date $$;
 
 create or replace function public.current_employee_id() returns uuid
 language sql stable security definer set search_path = public as $$
@@ -157,7 +157,7 @@ $$;
 
 create or replace function public.haversine_m(lat1 double precision, lng1 double precision,
                                               lat2 double precision, lng2 double precision)
-returns double precision language sql immutable as $$
+returns double precision language sql immutable set search_path = '' as $$
   select 2 * 6371000 * asin(sqrt(
            power(sin(radians(lat2 - lat1) / 2), 2) +
            cos(radians(lat1)) * cos(radians(lat2)) * power(sin(radians(lng2 - lng1) / 2), 2)))
@@ -499,3 +499,16 @@ grant execute on function public.decide_leave(bigint, boolean)                  
 grant execute on function public.leave_balance(uuid)                                      to authenticated;
 grant execute on function public.working_days(date, date)                                 to authenticated;
 grant execute on function public.team_birthdays()                                         to authenticated;
+
+-- Helper functions used inside RLS policies: signed-in users only.
+revoke execute on function public.current_employee_id() from public, anon;
+revoke execute on function public.is_hr()               from public, anon;
+revoke execute on function public.today_ist()           from public, anon;
+grant  execute on function public.current_employee_id() to authenticated;
+grant  execute on function public.is_hr()               to authenticated;
+grant  execute on function public.today_ist()           to authenticated;
+
+-- Trigger functions are never called directly.
+revoke execute on function public.auth_user_guard()     from public, anon, authenticated;
+revoke execute on function public.auth_user_link()      from public, anon, authenticated;
+revoke execute on function public.employee_link_login() from public, anon, authenticated;
