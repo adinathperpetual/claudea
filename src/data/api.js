@@ -8,8 +8,10 @@ import { nearestOffice, fmtDistance } from '../lib/geo.js';
 import { validateLeaveRequest, leaveSummary } from '../lib/leave.js';
 import { buildPayslip } from '../lib/payroll.js';
 
-const URL_ = import.meta.env.VITE_SUPABASE_URL;
-const KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
+const env = import.meta.env;
+// GitHub secrets (VITE_*) win when set; otherwise hrms/.env (NEXT_PUBLIC_*) is used.
+const URL_ = env.VITE_SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL;
+const KEY = env.VITE_SUPABASE_ANON_KEY || env.VITE_SUPABASE_PUBLISHABLE_KEY || env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 export const IS_DEMO = !URL_ || !KEY;
 
 /** Turn database / network errors into sentences that say what to do. */

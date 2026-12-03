@@ -71,8 +71,8 @@ In this repository on GitHub, open **Settings → Secrets and variables → Acti
 
 | Name | Value |
 |---|---|
-| `SUPABASE_URL` | Project URL from Supabase |
-| `SUPABASE_ANON_KEY` | anon public key |
+| `SUPABASE_URL` | Project URL from Supabase (used by the monthly payslip job) |
+| `SUPABASE_ANON_KEY` | optional — the web app already reads the URL and publishable key from `hrms/.env`; set this only to override it |
 | `SUPABASE_SERVICE_ROLE_KEY` | service_role key |
 | `SMTP_USER` | the careers mailbox address, e.g. `careers@perpetualcapital.in` |
 | `SMTP_PASS` | that mailbox's password (or app password) |
@@ -86,7 +86,7 @@ Optional: to send payslips from a different address than `SMTP_USER`, open the *
 3. Merge or push to the `main` branch. The **Deploy Perpetual Capital HRMS** workflow builds the app and publishes it. Watch it in the **Actions** tab; it takes about 2 minutes.
 4. Your app is at `https://<your-github-name>.github.io/<repo-name>/hrms/`. The Contract Note Extractor stays at the root of the site.
 
-> If you open the app and see **Demo mode**, the `SUPABASE_URL` or `SUPABASE_ANON_KEY` secret is missing or misspelt. Fix it, then re-run the deploy workflow (**Actions → Deploy Perpetual Capital HRMS → Run workflow**).
+> The web app's Supabase project is set in [`hrms/.env`](.env) (`NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`). The publishable key is meant to be public. If you open the app and see **Demo mode**, that file is missing or empty. Fix it, then re-run the deploy workflow (**Actions → Deploy Perpetual Capital HRMS → Run workflow**).
 
 ### Step 6 — Allow the careers mailbox to send email (Microsoft 365)
 
@@ -216,7 +216,7 @@ npm run test:sql                   # schema + RLS tests (needs local Postgres: c
 DRY_RUN=true npm run payslips      # payslip PDFs from demo data into payslips-out/
 ```
 
-For a local build against Supabase, create `hrms/.env.local` with `VITE_SUPABASE_URL=…` and `VITE_SUPABASE_ANON_KEY=…`.
+`npm run dev` connects to the Supabase project in `hrms/.env`. To use demo mode instead, create `hrms/.env.local` with `NEXT_PUBLIC_SUPABASE_URL=` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=` (both blank). `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` override them when set.
 
 **Security model.** Every table has row-level security.
 
