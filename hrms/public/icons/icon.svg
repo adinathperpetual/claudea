@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Perpetual Capital HRMS">
+  <rect width="512" height="512" rx="116" fill="#15233F"/>
+  <g transform="translate(256 256) scale(0.74) translate(-286 -256)" fill="none" stroke-width="40">
+    <path d="M103 362 V170 H190 a52 52 0 0 1 0 104 H103" stroke="#FFFFFF" stroke-linejoin="round"/>
+    <path d="M444.8 195.2 A86 86 0 1 0 444.8 316.8" stroke="#8FB0F7" stroke-linecap="round"/>
+  </g>
+</svg>
