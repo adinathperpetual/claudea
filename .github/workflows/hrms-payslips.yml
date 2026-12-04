@@ -1,0 +1,70 @@
+# Generates last month's salary slips and emails them on the 5th of every month at 09:00 IST.
+# Can also be run by hand from the Actions tab with the options below.
+name: Monthly salary slips (Perpetual Capital HRMS)
+
+on:
+  schedule:
+    - cron: '30 3 5 * *'   # 03:30 UTC = 09:00 IST on the 5th
+  workflow_dispatch:
+    inputs:
+      month:
+        description: 'Month to run, as YYYY-MM (leave empty for last month)'
+        required: false
+        default: ''
+      employee_id:
+        description: 'Only this employee ID, e.g. PC002 (leave empty for everyone)'
+        required: false
+        default: ''
+      resend:
+        description: 'Email again even if this month was already sent'
+        type: boolean
+        default: false
+      dry_run:
+        description: 'Dry run: make the PDFs and attach them to this run — save nothing, email nobody'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: payslips
+  cancel-in-progress: false
+
+jobs:
+  payslips:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: hrms
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: hrms/package-lock.json
+      - run: npm ci
+      - name: Generate and email salary slips
+        run: node scripts/payslips.mjs
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          MAIL_FROM: ${{ vars.MAIL_FROM }}
+          MONTH: ${{ inputs.month }}
+          EMPLOYEE_ID: ${{ inputs.employee_id }}
+          RESEND: ${{ inputs.resend }}
+          # Scheduled runs have no inputs, so they always send for real.
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+          OUT_DIR: payslips-out
+      - name: Attach PDFs (dry run)
+        if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: salary-slips-${{ inputs.month || 'last-month' }}
+          path: hrms/payslips-out/
+          if-no-files-found: warn
+          retention-days: 7
