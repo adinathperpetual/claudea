@@ -512,3 +512,20 @@ grant  execute on function public.today_ist()           to authenticated;
 revoke execute on function public.auth_user_guard()     from public, anon, authenticated;
 revoke execute on function public.auth_user_link()      from public, anon, authenticated;
 revoke execute on function public.employee_link_login() from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------
+--  Branding: app name and logo, editable by HR in Settings → Branding
+-- ---------------------------------------------------------------------
+alter table public.settings add column if not exists app_name  text not null default 'Perpetual Capital HRMS';
+alter table public.settings add column if not exists logo_data text not null default '';   -- PNG data URL, '' = default "PC" mark
+alter table public.settings drop constraint if exists settings_brand_chk;
+alter table public.settings add constraint settings_brand_chk
+  check (length(btrim(app_name)) between 2 and 60 and length(logo_data) <= 400000 and (logo_data = '' or logo_data like 'data:image/%'));
+
+-- The sign-in screen shows the brand before anyone is signed in, so this one read is public.
+create or replace function public.public_branding() returns json
+language sql stable security definer set search_path = public as $$
+  select json_build_object('app_name', app_name, 'logo_data', logo_data) from public.settings where id = 1
+$$;
+revoke execute on function public.public_branding() from public;
+grant  execute on function public.public_branding() to anon, authenticated;

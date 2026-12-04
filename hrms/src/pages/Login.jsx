@@ -110,7 +110,7 @@ export default function Login() {
               <p className="text-[13px] text-muted mb-3">Demo mode — no database is connected. Explore with sample data:</p>
               <div className="grid grid-cols-2 gap-2">
                 <button className="btn-outline" onClick={() => quick('employee')} disabled={busy}><UserRound className="w-4 h-4 text-cobalt" />Employee</button>
-                <button className="btn-outline" onClick={() => quick('hr')} disabled={busy}><ShieldCheck className="w-4 h-4 text-cobalt" />HR admin</button>
+                <button className="btn-outline" onClick={() => quick('hr')} disabled={busy}><ShieldCheck className="w-4 h-4 text-cobalt" />HR</button>
               </div>
             </div>
           )}

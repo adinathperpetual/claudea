@@ -3,10 +3,10 @@
 Attendance with GPS punch-in, leave, payslips and payroll for Perpetual Capital. It runs in any browser and installs on Android and iPhone like an app.
 
 - **Employees** punch in and out from the office, see their attendance calendar, apply for leave and download payslips.
-- **HR admins** see who's in today, manage employees, correct attendance, approve leave, enter bonuses and incentives, and change company settings.
+- **HR users** see who's in today, manage employees, correct attendance, approve leave, enter bonuses and incentives, and change company settings.
 - **On the 5th of every month at 9:00 am IST**, last month's salary slips are created and emailed to everyone automatically.
 
-Without a database connected, the app runs in **demo mode** with sample data. The sign-in screen then has **Employee** and **HR admin** buttons so anyone can look around.
+Without a database connected, the app runs in **demo mode** with sample data. The sign-in screen then has **Employee** and **HR** buttons so anyone can look around.
 
 ---
 
@@ -27,7 +27,7 @@ Allow about 45 minutes. You'll need:
 5. Open the file [`supabase/schema.sql`](supabase/schema.sql) in this repository, copy **all** of it, paste it into the editor and click **Run**. You should see "Success. No rows returned".
    - Running it again later is safe. Do that whenever this file is updated.
 
-### Step 2 — Add the first HR admin
+### Step 2 — Add the first HR user
 
 Still in **SQL Editor**, open a new query, paste the following, **change the details to your own**, and click **Run**:
 
@@ -40,7 +40,7 @@ update settings set go_live_date = '2026-12-01', company_name = 'Perpetual Capit
        company_address = 'Your office address', hr_email = 'careers@perpetualcapital.in' where id = 1;
 ```
 
-Only emails in the employee list can create a login. That includes this first HR admin. Add everyone else from inside the app (**HR desk → Employees → Add employee**).
+Only emails in the employee list can create a login. That includes this first HR user. Add everyone else from inside the app (**HR desk → Employees → Add employee**).
 
 ### Step 3 — Configure Supabase sign-in
 
@@ -104,6 +104,7 @@ Microsoft 365 blocks apps from sending mail until you allow it for the mailbox.
 1. Open the app and choose **First time**. Enter the HR email from Step 2 and choose a password.
 2. Confirm your email from the link you receive, then sign in.
 3. Go to **HR desk → Settings**:
+   - **Branding:** upload your logo and set the app name. They appear in the menu, sign-in screen, browser tab, payslips and payslip emails. Click the logo anywhere to return to Home. (The phone home-screen icon stays the default "PC" icon.)
    - **Office locations:** stand in the office, tap **Add**, then **Use my current location**. Check the pin with the Google Maps link. A radius of 100–200 m suits most offices.
    - **Holidays:** add this year's holidays.
    - **Leave and attendance policy:** check leave per month (default 1.5), half-day hours (default 4.5), full-day hours and weekly offs (default Sunday).
@@ -220,7 +221,7 @@ DRY_RUN=true npm run payslips      # payslip PDFs from demo data into payslips-o
 
 **Security model.** Every table has row-level security.
 
-- Employees can read only their own rows. HR admins (`role = 'hr'`) can read and write everything.
+- Employees can read only their own rows. HR users (`role = 'hr'`) can read and write everything.
 - Employees can't write to attendance or leave tables directly. They go through `punch()`, `apply_leave()` and `cancel_leave()`, which run the checks on the server.
 - A trigger on `auth.users` rejects sign-ups whose email isn't an active employee, and links the login to the employee record by email.
 - The anon key in the web app is public by design. The service_role key is used only by the monthly GitHub Action.

@@ -16,6 +16,7 @@ import Payslips from './pages/Payslips.jsx';
 import Profile from './pages/Profile.jsx';
 import { DEFAULT_SETTINGS } from './lib/attendance.js';
 import { useTheme } from './components/hooks.js';
+import { BrandProvider, useBrand } from './components/Brand.jsx';
 
 const Today = lazy(() => import('./pages/admin/Today.jsx'));
 const Employees = lazy(() => import('./pages/admin/Employees.jsx'));
@@ -48,7 +49,7 @@ function SetNewPassword({ open, onDone }) {
     catch (x) { setErr(friendlyError(x)); } finally { setBusy(false); }
   };
   return (
-    <Modal open={open} onClose={onDone} title="Set a new password" subtitle="You opened a password reset link. Choose a new password for Perpetual Capital HRMS.">
+    <Modal open={open} onClose={onDone} title="Set a new password" subtitle="You opened a password reset link. Choose a new password.">
       <form onSubmit={submit} className="space-y-4 pb-2">
         <TextInput label="New password" type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} hint="At least 8 characters." />
         <TextInput label="Type it again" type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} error={err} />
@@ -64,7 +65,7 @@ function NotLinked({ onSignOut }) {
       <div className="card max-w-md p-8 text-center">
         <Logo className="justify-center mb-6" />
         <h1 className="font-display font-bold text-xl">Your login isn’t linked to an employee yet</h1>
-        <p className="text-muted mt-2">You’re signed in, but Perpetual Capital HRMS can’t find an active employee record with this email. Ask HR to check that your work email is in the employee list and that you’re marked active.</p>
+        <p className="text-muted mt-2">You’re signed in, but we can’t find an active employee record with this email. Ask HR to check that your work email is in the employee list and that you’re marked active.</p>
         <button className="btn-primary mt-6 w-full" onClick={onSignOut}>Sign out</button>
       </div>
     </div>
@@ -73,6 +74,7 @@ function NotLinked({ onSignOut }) {
 
 function Shell({ initialRecovery, initialAuthError }) {
   const toast = useToast();
+  const { setBrand } = useBrand();
   const [session, setSession] = useState(undefined);
   const [base, setBase] = useState(null);
   const [recovery, setRecovery] = useState(initialRecovery);
@@ -94,11 +96,12 @@ function Shell({ initialRecovery, initialAuthError }) {
     try {
       const [me, settings, offices, holidays] = await Promise.all([api.me(), api.getSettings().catch(() => DEFAULT_SETTINGS), api.listOffices(), api.listHolidays()]);
       setBase({ me, settings: { ...DEFAULT_SETTINGS, ...settings }, offices, holidays });
+      setBrand({ ...DEFAULT_SETTINGS, ...settings });
     } catch (e) {
       toast.error('Couldn’t load your account', { detail: friendlyError(e) });
       setBase({ me: null, error: e });
     }
-  }, [toast]);
+  }, [toast, setBrand]);
 
   useEffect(() => { if (session) loadBase(); }, [session?.user?.id, loadBase]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -154,7 +157,7 @@ function Splash() {
 export default function App(props) {
   return (
     <MotionConfig reducedMotion="user">
-      <ToastProvider><Shell {...props} /></ToastProvider>
+      <BrandProvider><ToastProvider><Shell {...props} /></ToastProvider></BrandProvider>
     </MotionConfig>
   );
 }

@@ -26,6 +26,8 @@ export const CORRECTABLE = ['present', 'half_day', 'paid_leave', 'half_paid_leav
 export const LOP = { absent: 1, half_day: 0.5, unpaid_leave: 1, half_unpaid_leave: 0.5, not_joined: 1 };
 
 export const DEFAULT_SETTINGS = {
+  app_name: 'Perpetual Capital HRMS',
+  logo_data: '',
   company_name: 'Perpetual Capital',
   company_address: '',
   hr_email: '',
