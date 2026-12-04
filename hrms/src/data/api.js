@@ -7,6 +7,7 @@ import { todayIST, monthOf, addMonths, prevMonth, addDays } from '../lib/dates.j
 import { nearestOffice, fmtDistance } from '../lib/geo.js';
 import { validateLeaveRequest, leaveSummary } from '../lib/leave.js';
 import { buildPayslip } from '../lib/payroll.js';
+import { lateCheck } from '../lib/late.js';
 
 const env = import.meta.env;
 // GitHub secrets (VITE_*) win when set; otherwise hrms/.env (NEXT_PUBLIC_*) is used.
@@ -25,6 +26,9 @@ export function friendlyError(err) {
   if (/Password should be at least/i.test(msg)) return 'Use a password of at least 8 characters.';
   if (/rate limit/i.test(msg)) return 'Too many emails sent in a short time. Wait a few minutes and try again.';
   if (/JWT expired|session.*missing/i.test(msg)) return 'Your session has expired. Sign in again.';
+  if (/^LATE_REASON_REQUIRED:/.test(msg)) return msg.replace(/^LATE_REASON_REQUIRED:\s*/, '');
+  if (/Token has expired|otp.*(expired|invalid)|invalid.*(otp|token)/i.test(msg)) return 'That code is wrong or has expired. Check the latest email, or send a new code.';
+  if (/same.*password|different from the old/i.test(msg)) return 'Choose a password you haven’t used before.';
   if (/settings_brand_chk/i.test(msg)) return 'The app name must be 2–60 characters, and the logo must be a smaller image.';
   if (/duplicate key.*emp_code/i.test(msg)) return 'Another employee already has this employee ID.';
   if (/duplicate key.*email/i.test(msg)) return 'Another employee already uses this email.';
@@ -60,6 +64,8 @@ function liveApi() {
       return { needsConfirmation: !data.session };
     },
     async sendReset(email) { unwrap(await sb.auth.resetPasswordForEmail(email.trim(), { redirectTo: redirect() })); },
+    async verifyRecovery(email, code) { unwrap(await sb.auth.verifyOtp({ email: email.trim(), token: code.trim(), type: 'recovery' })); },
+    async verifyTokenHash(token_hash) { unwrap(await sb.auth.verifyOtp({ token_hash, type: 'recovery' })); },
     async updatePassword(password) { unwrap(await sb.auth.updateUser({ password })); },
     async signOut() { await sb.auth.signOut(); },
     async me() {
@@ -79,6 +85,7 @@ function liveApi() {
     async listHolidays() { return unwrap(await sb.from('holidays').select('*').order('date')); },
     async saveHoliday(h) { return unwrap(await sb.from('holidays').upsert({ date: h.date, name: h.name }).select().single()); },
     async deleteHoliday(date) { unwrap(await sb.from('holidays').delete().eq('date', date)); },
+    async saveHolidays(list) { return unwrap(await sb.from('holidays').upsert(list.map((h) => ({ date: h.date, name: h.name }))).select()); },
     async listEmployees() { return all(() => sb.from('employees').select('*').order('emp_code')); },
     async saveEmployee(e) {
       const row = blankToNull(Object.fromEntries(EMP_FIELDS.map((k) => [k, e[k]])));
@@ -90,7 +97,8 @@ function liveApi() {
     async listAttendance({ from, to, employeeId } = {}) {
       return all(() => { let q = sb.from('attendance').select('*').order('work_date'); if (from) q = q.gte('work_date', from); if (to) q = q.lte('work_date', to); if (employeeId) q = q.eq('employee_id', employeeId); return q; });
     },
-    async punch({ lat, lng, accuracy }) { return unwrap(await sb.rpc('punch', { p_lat: lat, p_lng: lng, p_accuracy: accuracy })); },
+    async punch({ lat, lng, accuracy, lateReason }) { return unwrap(await sb.rpc('punch', { p_lat: lat, p_lng: lng, p_accuracy: accuracy, p_late_reason: lateReason || null })); },
+    async decideLate(id, approve) { return unwrap(await sb.rpc('decide_late', { p_id: id, p_approve: approve })); },
     async correctAttendance({ employee_id, work_date, status, reason, by }) {
       const row = { employee_id, work_date, override_status: status || null, override_reason: status ? reason : null, override_by: status ? by : null, override_at: status ? new Date().toISOString() : null };
       return unwrap(await sb.from('attendance').upsert(row, { onConflict: 'employee_id,work_date' }).select().single());
@@ -103,6 +111,12 @@ function liveApi() {
     async teamBirthdays() { return unwrap(await sb.rpc('team_birthdays')); },
     async listAdjustments(ym) { return unwrap(await sb.from('salary_adjustments').select('*').eq('month', ym + '-01')); },
     async saveAdjustment(a) { return unwrap(await sb.from('salary_adjustments').upsert({ ...a, updated_at: new Date().toISOString() }).select().single()); },
+    async savePayslips(ym, slips) {
+      const now = new Date().toISOString();
+      return unwrap(await sb.from('payslips').upsert(slips.map((d) => ({ employee_id: d.employee.id, month: ym + '-01', data: d, net_pay: d.net_pay, updated_at: now })), { onConflict: 'employee_id,month' }).select('id'));
+    },
+    async listDocuments() { return all(() => sb.from('hr_documents').select('*').order('created_at', { ascending: false })); },
+    async saveDocument(d) { return unwrap(await sb.from('hr_documents').insert({ employee_id: d.employee_id, doc_type: d.doc_type, title: d.title, data: d.data, issued_on: d.issued_on }).select().single()); },
     async listPayslips({ employeeId } = {}) { let q = sb.from('payslips').select('*').order('month', { ascending: false }); if (employeeId) q = q.eq('employee_id', employeeId); return unwrap(await q); },
   };
 }
@@ -146,6 +160,8 @@ function demoApi() {
     },
     async signUp(email) { await wait(); if (!db.employees.some((x) => x.email === email.trim().toLowerCase())) throw new DemoError('EMAIL_NOT_REGISTERED'); return { needsConfirmation: true }; },
     async sendReset() { await wait(); },
+    async verifyRecovery(email, code) { await wait(); if (!/^\d{6,10}$/.test(code.trim())) throw new DemoError('Token has expired or is invalid'); },
+    async verifyTokenHash() { await wait(); },
     async updatePassword() { await wait(); },
     async signOut() { localStorage.removeItem(SESSION); emit('SIGNED_OUT'); },
     resetDemo() { localStorage.removeItem(STORE); db = load(); },
@@ -164,6 +180,7 @@ function demoApi() {
     async listHolidays() { await wait(100); return clone(db.holidays); },
     async saveHoliday(h) { requireHr(); await wait(); db.holidays = [...db.holidays.filter((x) => x.date !== h.date), h].sort((a, b) => a.date.localeCompare(b.date)); save(); return h; },
     async deleteHoliday(date) { requireHr(); await wait(); db.holidays = db.holidays.filter((h) => h.date !== date); save(); },
+    async saveHolidays(list) { requireHr(); await wait(); const m = new Map(db.holidays.map((h) => [h.date, h])); list.forEach((h) => m.set(h.date, { date: h.date, name: h.name })); db.holidays = [...m.values()].sort((a, b) => a.date.localeCompare(b.date)); save(); return list; },
     async listEmployees() { await wait(); return clone(isHr() ? db.employees : db.employees.filter((e) => e.id === uid())); },
     async saveEmployee(e) {
       requireHr(); await wait();
@@ -179,9 +196,16 @@ function demoApi() {
       await wait();
       return clone(db.attendance.filter((a) => (isHr() || a.employee_id === uid()) && (!from || a.work_date >= from) && (!to || a.work_date <= to) && (!employeeId || a.employee_id === employeeId)));
     },
-    async punch({ lat, lng, accuracy }) {
+    async punch({ lat, lng, accuracy, lateReason }) {
       await wait(500);
       const emp = me(); const today = todayIST();
+      const existing = db.attendance.find((a) => a.employee_id === emp.id && a.work_date === today);
+      let late = { late: 0, needsReason: false };
+      if (!existing?.in_time) {
+        late = lateCheck({ inTime: new Date().toISOString(), settings: db.settings, attendance: db.attendance, employeeId: emp.id, today });
+        if (late.needsReason && (lateReason || '').trim().length < 3) throw new DemoError(`LATE_REASON_REQUIRED: You are ${late.late} min late today. Add a reason — HR will review it.`);
+      }
+      const lateFields = late.late ? { late_minutes: late.late, late_reason: lateReason?.trim() || null, late_status: late.needsReason ? 'pending' : null } : { late_minutes: 0 };
       let near = lat != null ? nearestOffice(lat, lng, accuracy, db.offices) : null;
       let simulated = false;
       if (!near?.inside) { // Demo: pretend you're at the office so every screen can be tried from anywhere.
@@ -190,12 +214,18 @@ function demoApi() {
       let row = db.attendance.find((a) => a.employee_id === emp.id && a.work_date === today);
       const now = new Date().toISOString();
       let action;
-      if (!row) { row = { id: ++db.seq, employee_id: emp.id, work_date: today, in_time: now, in_lat: lat, in_lng: lng, in_accuracy_m: accuracy, in_distance_m: near.distance, in_office_id: near.office.id, out_time: null }; db.attendance.push(row); action = 'in'; }
-      else if (!row.in_time) { Object.assign(row, { in_time: now, in_lat: lat, in_lng: lng, in_distance_m: near.distance, in_office_id: near.office.id }); action = 'in'; }
+      if (!row) { row = { id: ++db.seq, employee_id: emp.id, work_date: today, in_time: now, in_lat: lat, in_lng: lng, in_accuracy_m: accuracy, in_distance_m: near.distance, in_office_id: near.office.id, out_time: null, ...lateFields }; db.attendance.push(row); action = 'in'; }
+      else if (!row.in_time) { Object.assign(row, { in_time: now, in_lat: lat, in_lng: lng, in_distance_m: near.distance, in_office_id: near.office.id, ...lateFields }); action = 'in'; }
       else if (!row.out_time) { Object.assign(row, { out_time: now, out_lat: lat, out_lng: lng, out_distance_m: near.distance, out_office_id: near.office.id }); action = 'out'; }
       else throw new DemoError('You have already punched out today. See you tomorrow!');
       save();
-      return { action, time: now, office: near.office.name, distance_m: near.distance, simulated, row: clone(row) };
+      return { action, time: now, office: near.office.name, distance_m: near.distance, simulated, late_minutes: row.late_minutes, late_status: row.late_status, row: clone(row) };
+    },
+    async decideLate(id, approve) {
+      requireHr(); await wait();
+      const a = db.attendance.find((x) => x.id === id && x.late_status === 'pending');
+      if (!a) throw new DemoError('That late arrival has already been decided.');
+      a.late_status = approve ? 'approved' : 'rejected'; save(); return clone(a);
     },
     async correctAttendance({ employee_id, work_date, status, reason }) {
       requireHr(); await wait();
@@ -240,6 +270,9 @@ function demoApi() {
       requireHr(); await wait(150);
       db.adjustments = [...db.adjustments.filter((x) => !(x.employee_id === a.employee_id && x.month === a.month)), a]; save(); return a;
     },
+    async savePayslips(ym, slips) { requireHr(); await wait(400); db.published = { ...(db.published || {}), [ym]: true }; save(); return slips; },
+    async listDocuments() { requireHr(); await wait(); return clone(db.documents || []); },
+    async saveDocument(d) { requireHr(); await wait(); const row = { ...d, id: ++db.seq, created_at: new Date().toISOString() }; db.documents = [row, ...(db.documents || [])]; save(); return row; },
     async listPayslips({ employeeId } = {}) {
       await wait();
       // Demo: slips for every finished month since go-live, as the monthly job would have made.

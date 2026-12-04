@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Download, Eye, Banknote } from 'lucide-react';
+import { Download, Eye, Banknote, FileStack, Send } from 'lucide-react';
 import { useApp } from '../../components/AppContext.jsx';
 import { useAsync } from '../../components/hooks.js';
 import { useToast } from '../../components/Toast.jsx';
@@ -34,6 +34,7 @@ export default function Payroll() {
   const leaves = useAsync(() => api.listLeaves(), []);
   const adj = useAsync(() => api.listAdjustments(ym), [ym]);
   const urlRef = useRef(null);
+  const [gen, setGen] = useState('');
 
   const slips = useMemo(() => {
     if (!emps.data || !att.data || !leaves.data || !adj.data) return null;
@@ -59,6 +60,22 @@ export default function Payroll() {
     setPreview({ s, url: urlRef.current, bytes });
   };
 
+  const generateAll = async () => {
+    setGen('save');
+    try {
+      await api.savePayslips(ym, slips);
+      toast.success(`Payslips generated for ${slips.length} employees`, { detail: `${monthLabel(ym)} · employees can now see them in Payslips. Emails go out on the 5th.` });
+    } catch (e) { toast.error('Couldn’t generate payslips', { detail: friendlyError(e) }); } finally { setGen(''); }
+  };
+  const downloadAll = async () => {
+    setGen('pdf');
+    try {
+      const { payslipsCombinedPdf } = await import('../../lib/payslipPdf.js');
+      saveBytes(await payslipsCombinedPdf(slips, brand), `Salary-slips-${ym}.pdf`);
+      toast.success('All payslips downloaded', { detail: `${slips.length} slips in one PDF` });
+    } catch (e) { toast.error('Couldn’t create the PDF', { detail: friendlyError(e) }); } finally { setGen(''); }
+  };
+
   const exportX = async () => { await saveWorkbook((await import('../../lib/report.js')).payrollWorkbook({ ym, slips }), `Payroll-${ym}.xlsx`); toast.success('Payroll exported for the bank', { detail: `${monthLabel(ym)} · ${inr(total)}` }); };
 
   const loading = !slips;
@@ -73,7 +90,13 @@ export default function Payroll() {
           <div className="text-white/60 text-[15px]">Total payout · {monthLabel(ym)}</div>
           <div className="font-display font-extrabold text-[38px] sm:text-[48px] leading-none mt-2 tracking-tight">{loading ? <Skeleton className="h-12 w-56 !bg-white/10" /> : <CountUp value={total} format={(v) => inr(v)} />}</div>
         </div>
-        {slips && <div className="text-white/60 text-[14px] num">{slips.length} people · {slips.reduce((a, s) => a + s.lop_days, 0)} loss-of-pay days{ym === monthOf(today) ? ' · month in progress' : ''}</div>}
+        <div className="flex flex-col items-start sm:items-end gap-3">
+          {slips && <div className="text-white/60 text-[14px] num">{slips.length} people · {slips.reduce((a, s) => a + s.lop_days, 0)} loss-of-pay days{ym === monthOf(today) ? ' · month in progress' : ''}</div>}
+          <div className="flex flex-wrap gap-2">
+            <button className="btn bg-white text-navy hover:bg-white/90" onClick={generateAll} disabled={!slips?.length || !!gen}><Send className="w-4 h-4" />{gen === 'save' ? 'Generating…' : 'Generate all payslips'}</button>
+            <button className="btn border border-white/25 text-white hover:bg-white/10" onClick={downloadAll} disabled={!slips?.length || !!gen}><FileStack className="w-4 h-4" />{gen === 'pdf' ? 'Preparing…' : 'Download all (PDF)'}</button>
+          </div>
+        </div>
       </section>
 
       <section className="card overflow-hidden">

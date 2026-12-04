@@ -138,6 +138,32 @@ create table if not exists public.payslips (
   unique (employee_id, month)
 );
 
+-- Office hours and late marks
+alter table public.settings add column if not exists office_start        time not null default '10:00';
+alter table public.settings add column if not exists office_end          time not null default '19:00';
+alter table public.settings add column if not exists late_buffer_minutes int  not null default 60;
+alter table public.settings add column if not exists late_marks_allowed  int  not null default 3;
+alter table public.attendance add column if not exists late_minutes    int not null default 0;
+alter table public.attendance add column if not exists late_reason     text;
+alter table public.attendance add column if not exists late_status     text;   -- pending | approved | rejected
+alter table public.attendance add column if not exists late_decided_by uuid;
+alter table public.attendance add column if not exists late_decided_at timestamptz;
+alter table public.attendance drop constraint if exists attendance_late_chk;
+alter table public.attendance add constraint attendance_late_chk check (late_status is null or late_status in ('pending','approved','rejected'));
+
+-- HR letters (performance report, promotion, increment, bonus, warning, closure)
+create table if not exists public.hr_documents (
+  id          bigint generated always as identity primary key,
+  employee_id uuid not null references public.employees(id) on delete cascade,
+  doc_type    text not null,
+  title       text not null,
+  data        jsonb not null,
+  issued_on   date not null default current_date,
+  created_by  uuid,
+  created_at  timestamptz not null default now()
+);
+create index if not exists hr_documents_emp_idx on public.hr_documents (employee_id, created_at desc);
+
 -- ---------------------------------------------------------------------
 --  Helpers
 -- ---------------------------------------------------------------------
@@ -226,9 +252,18 @@ end $$;
 --  Attendance: punch in / punch out with a server-side location check
 -- ---------------------------------------------------------------------
 
-create or replace function public.punch(p_lat double precision, p_lng double precision, p_accuracy double precision default 0)
+drop function if exists public.punch(double precision, double precision, double precision);
+-- Late rules: arriving after office_start is a late mark. Up to late_marks_allowed late marks a month,
+-- each within late_buffer_minutes, are accepted. Otherwise the employee must give a reason and HR
+-- approves (present) or rejects (absent) the day with decide_late().
+create or replace function public.punch(p_lat double precision, p_lng double precision, p_accuracy double precision default 0,
+                                        p_late_reason text default null)
 returns json language plpgsql volatile security definer set search_path = public as $$
 declare
+  v_set    public.settings;
+  v_late   int := 0;
+  v_prior  int := 0;
+  v_needs  boolean := false;
   v_emp    uuid := public.current_employee_id();
   v_today  date := public.today_ist();
   v_office record;
@@ -259,14 +294,31 @@ begin
   end if;
 
   select * into v_row from public.attendance where employee_id = v_emp and work_date = v_today for update;
+  if v_row.id is null or v_row.in_time is null then
+    select * into v_set from public.settings where id = 1;
+    v_late := greatest(0, floor(extract(epoch from ((now() at time zone 'Asia/Kolkata')::time - v_set.office_start)) / 60))::int;
+    if v_late > 0 then
+      select count(*) into v_prior from public.attendance
+       where employee_id = v_emp and late_minutes > 0 and work_date < v_today
+         and work_date >= date_trunc('month', v_today)::date;
+      v_needs := v_late > v_set.late_buffer_minutes or v_prior >= v_set.late_marks_allowed;
+      if v_needs and length(btrim(coalesce(p_late_reason, ''))) < 3 then
+        raise exception 'LATE_REASON_REQUIRED: You are % min late today. Add a reason — HR will review it.', v_late;
+      end if;
+    end if;
+  end if;
   if v_row.id is null then
-    insert into public.attendance (employee_id, work_date, in_time, in_lat, in_lng, in_accuracy_m, in_distance_m, in_office_id)
-    values (v_emp, v_today, now(), p_lat, p_lng, p_accuracy, v_dist, v_office.id)
+    insert into public.attendance (employee_id, work_date, in_time, in_lat, in_lng, in_accuracy_m, in_distance_m, in_office_id,
+                                   late_minutes, late_reason, late_status)
+    values (v_emp, v_today, now(), p_lat, p_lng, p_accuracy, v_dist, v_office.id,
+            v_late, case when v_late > 0 then nullif(btrim(p_late_reason), '') end, case when v_needs then 'pending' end)
     returning * into v_row;
     v_action := 'in';
   elsif v_row.in_time is null then
     update public.attendance set in_time = now(), in_lat = p_lat, in_lng = p_lng, in_accuracy_m = p_accuracy,
-           in_distance_m = v_dist, in_office_id = v_office.id
+           in_distance_m = v_dist, in_office_id = v_office.id, late_minutes = v_late,
+           late_reason = case when v_late > 0 then nullif(btrim(p_late_reason), '') end,
+           late_status = case when v_needs then 'pending' end
      where id = v_row.id returning * into v_row;
     v_action := 'in';
   elsif v_row.out_time is null then
@@ -279,6 +331,7 @@ begin
   end if;
 
   return json_build_object('action', v_action, 'office', v_office.name, 'distance_m', v_dist,
+                           'late_minutes', v_row.late_minutes, 'late_status', v_row.late_status,
                            'time', case when v_action = 'in' then v_row.in_time else v_row.out_time end,
                            'row', row_to_json(v_row));
 end $$;
@@ -358,6 +411,21 @@ begin
    where id = p_id and status = 'pending'
   returning * into v_row;
   if v_row.id is null then raise exception 'That request is no longer waiting — it may have been cancelled.'; end if;
+  return v_row;
+end $$;
+
+-- HR decides a late arrival that needed a reason: approve = present, reject = absent.
+create or replace function public.decide_late(p_id bigint, p_approve boolean) returns public.attendance
+language plpgsql volatile security definer set search_path = public as $$
+declare v_row public.attendance;
+begin
+  if not public.is_hr() then raise exception 'Only HR can approve or reject a late arrival.'; end if;
+  update public.attendance
+     set late_status = case when p_approve then 'approved' else 'rejected' end,
+         late_decided_by = auth.uid(), late_decided_at = now()
+   where id = p_id and late_status = 'pending'
+  returning * into v_row;
+  if v_row.id is null then raise exception 'That late arrival has already been decided.'; end if;
   return v_row;
 end $$;
 
@@ -477,6 +545,11 @@ drop policy if exists payslips_write on public.payslips;
 create policy payslips_read  on public.payslips for select to authenticated using (employee_id = public.current_employee_id() or public.is_hr());
 create policy payslips_write on public.payslips for all    to authenticated using (public.is_hr()) with check (public.is_hr());
 
+-- HR letters: HR only
+alter table public.hr_documents enable row level security;
+drop policy if exists hr_documents_all on public.hr_documents;
+create policy hr_documents_all on public.hr_documents for all to authenticated using (public.is_hr()) with check (public.is_hr());
+
 -- ---------------------------------------------------------------------
 --  Privileges: signed-out visitors get nothing; signed-in users go through RLS
 -- ---------------------------------------------------------------------
@@ -485,14 +558,16 @@ revoke all on all tables in schema public from anon;
 grant select, insert, update, delete on all tables in schema public to authenticated;
 grant usage, select on all sequences in schema public to authenticated;
 
-revoke execute on function public.punch(double precision, double precision, double precision) from public, anon;
+revoke execute on function public.punch(double precision, double precision, double precision, text) from public, anon;
+revoke execute on function public.decide_late(bigint, boolean) from public, anon;
 revoke execute on function public.apply_leave(date, date, boolean, boolean, text)            from public, anon;
 revoke execute on function public.cancel_leave(bigint)                                     from public, anon;
 revoke execute on function public.decide_leave(bigint, boolean)                            from public, anon;
 revoke execute on function public.leave_balance(uuid)                                      from public, anon;
 revoke execute on function public.working_days(date, date)                                 from public, anon;
 revoke execute on function public.team_birthdays()                                         from public, anon;
-grant execute on function public.punch(double precision, double precision, double precision) to authenticated;
+grant execute on function public.punch(double precision, double precision, double precision, text) to authenticated;
+grant execute on function public.decide_late(bigint, boolean) to authenticated;
 grant execute on function public.apply_leave(date, date, boolean, boolean, text)            to authenticated;
 grant execute on function public.cancel_leave(bigint)                                     to authenticated;
 grant execute on function public.decide_leave(bigint, boolean)                            to authenticated;

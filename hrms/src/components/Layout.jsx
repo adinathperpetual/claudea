@@ -1,6 +1,6 @@
 import { NavLink, useOutlet, useLocation } from 'react-router-dom';
 import { motion, useReducedMotion } from 'framer-motion';
-import { Home, CalendarDays, Plane, Wallet, UserRound, Sun, Users, Grid3x3, CheckSquare, Banknote, Settings, Briefcase, LogOut } from 'lucide-react';
+import { Home, CalendarDays, Plane, Wallet, UserRound, Sun, Users, Grid3x3, CheckSquare, Banknote, Settings, Briefcase, LogOut, FileText } from 'lucide-react';
 import Logo from './Logo.jsx';
 import { Avatar } from './ui.jsx';
 import { useApp } from './AppContext.jsx';
@@ -19,6 +19,7 @@ export const HR_NAV = [
   { to: '/hr/attendance', label: 'Team attendance', icon: Grid3x3 },
   { to: '/hr/leave', label: 'Leave approvals', icon: CheckSquare },
   { to: '/hr/payroll', label: 'Payroll', icon: Banknote },
+  { to: '/hr/documents', label: 'Documents', icon: FileText },
   { to: '/hr/settings', label: 'Settings', icon: Settings },
 ];
 

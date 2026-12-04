@@ -9,10 +9,12 @@ import Modal from '../components/Modal.jsx';
 import { api } from '../data/api.js';
 import { todayIST, monthOf, monthStart, monthEnd, fmtTime, fmtHours, dayName, fmtDate, monthLabel } from '../lib/dates.js';
 import { monthDays, summarize } from '../lib/attendance.js';
-import { saveWorkbook } from '../components/download.js';
+import { saveBytes } from '../components/download.js';
+import { useBrand } from '../components/Brand.jsx';
 
 export default function MyAttendance() {
   const { me, settings, holidays, offices } = useApp();
+  const brand = useBrand();
   const toast = useToast();
   const today = todayIST();
   const [ym, setYm] = useState(monthOf(today));
@@ -26,14 +28,15 @@ export default function MyAttendance() {
   const minMonth = monthOf(me.joining_date > settings.go_live_date ? me.joining_date : settings.go_live_date);
 
   const download = async () => {
-    await saveWorkbook((await import('../lib/report.js')).attendanceWorkbook({ ym, offices, people: [{ employee: me, days, summary: sum }] }), `Attendance-${me.emp_code}-${ym}.xlsx`);
-    toast.success('Attendance report downloaded', { detail: `${monthLabel(ym)} · Summary and daily log` });
+    const { attendancePdf } = await import('../lib/reportPdf.js');
+    saveBytes(await attendancePdf({ ym, offices, settings, brand, company: settings.company_name, people: [{ employee: me, days, summary: sum }] }), `Attendance-${me.emp_code}-${ym}.pdf`);
+    toast.success('Attendance report downloaded', { detail: `${monthLabel(ym)} · summary and daily log (PDF)` });
   };
 
   return (
     <div>
       <PageHeader title="My attendance" subtitle="Tap a day to see punch times and distance from the office."
-        actions={<><MonthSwitcher value={ym} onChange={setYm} max={monthOf(today)} min={minMonth < monthOf(today) ? minMonth : undefined} /><button className="btn-outline" onClick={download} disabled={!days}><Download className="w-4 h-4" />Excel</button></>} />
+        actions={<><MonthSwitcher value={ym} onChange={setYm} max={monthOf(today)} min={minMonth < monthOf(today) ? minMonth : undefined} /><button className="btn-outline" onClick={download} disabled={!days}><Download className="w-4 h-4" />PDF</button></>} />
       <ErrorNote error={att.error || leaves.error} onRetry={att.reload} />
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
         <section className="card p-4 sm:p-6">

@@ -62,6 +62,8 @@ export function DayDetail({ day, offices }) {
       <div className="flex items-center gap-2 flex-wrap"><StatusPill status={day.status} />{day.holiday && <span className="text-sm text-muted">{day.holiday}</span>}</div>
       {day.flagged && <p className="flex gap-2 items-start text-[14px] rounded-xl bg-absent/[0.07] p-3"><AlertTriangle className="w-4 h-4 text-absent mt-0.5 shrink-0" />No punch-out was recorded. The day counts as present, and HR has been flagged to check it.</p>}
       {day.corrected && <p className="text-[14px] rounded-xl bg-cobalt-50 dark:bg-cobalt/15 p-3"><b>Corrected by HR:</b> {day.reason}</p>}
+      {day.late && <p className="text-[14px] rounded-xl bg-half/10 p-3"><b>Late arrival</b>{r?.late_reason ? ` — “${r.late_reason}”` : ''}{r?.late_status === 'pending' ? ' · waiting for HR' : r?.late_status === 'approved' ? ' · approved by HR' : r?.late_status === 'rejected' ? ' · not approved by HR (absent)' : ''}</p>}
+      {day.assumed && <p className="text-[14px] text-muted">Counted as present for normal office hours — attendance tracking started after this day.</p>}
       {day.leave && <p className="text-[14px] text-muted">Leave: {day.leave.reason || (day.leave.paid ? 'Paid leave' : 'Unpaid leave')}</p>}
       <dl className="divide-y divide-line/60 rounded-2xl border border-line/70">
         {items.map(([k, v]) => <div key={k} className="flex justify-between gap-4 px-4 py-3 text-[15px]"><dt className="text-muted">{k}</dt><dd className="font-medium text-right num">{v}</dd></div>)}

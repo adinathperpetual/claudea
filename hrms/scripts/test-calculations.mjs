@@ -7,6 +7,7 @@ import { leaveSummary, leaveLedger, validateLeaveRequest, workingDays, accrualSt
 import { amountInWords, numberToWordsIndian } from '../src/lib/money.js';
 import { eachDay, dow } from '../src/lib/dates.js';
 import { nearestOffice } from '../src/lib/geo.js';
+import { lateCheck } from '../src/lib/late.js';
 import { isPAN, isAadhaar, isMobile, maskAadhaar } from '../src/lib/validate.js';
 
 let n = 0;
@@ -94,6 +95,45 @@ ok('computePay rounds to whole rupees and keeps the table balanced', () => {
   const p = computePay({ salary: 50000, daysInMonth: 31, lopDays: 1 });
   assert.equal(p.earned, 48387);                          // 50,000 × 30 ÷ 31 = 48,387.10
   assert.equal(p.totalEarnings - p.totalDeductions, p.net);
+});
+
+ok('Example 6: added to the system on 20 Nov — earlier working days count as present (10 am–7 pm)', () => {
+  const emp = { id: 'e6', joining_date: '2024-01-01', created_at: '2026-11-20T06:00:00Z', monthly_salary: 30000 };
+  const st = { ...settings, go_live_date: '2026-11-01' };
+  const att = fixture('e6', '2026-11').filter((r) => r.work_date >= '2026-11-20');
+  const days = monthDays({ ym: '2026-11', employee: emp, attendance: att, holidays: [], leaves: [], settings: st, today: '2026-12-01' });
+  assert.equal(days[1].status, 'present'); assert.equal(days[1].assumed, true); assert.equal(days[1].hours, 9);
+  const slip = buildPayslip({ employee: emp, ym: '2026-11', attendance: att, leaves: [], holidays: [], settings: st, today: '2026-12-01' });
+  assert.equal(slip.lop_days, 0); assert.equal(slip.net_pay, 30000);
+});
+
+ok('Example 7: late arrivals — waiting for HR counts present; rejected counts absent', () => {
+  const emp = { id: 'e7', joining_date: '2024-01-01', monthly_salary: 30000 };
+  const att = fixture('e7', '2026-11').map((r) => (
+    r.work_date === '2026-11-02' ? { ...r, late_minutes: 20 } :
+    r.work_date === '2026-11-03' ? { ...r, late_minutes: 75, late_status: 'pending' } :
+    r.work_date === '2026-11-04' ? { ...r, late_minutes: 15, late_status: 'rejected' } :
+    r.work_date === '2026-11-05' ? { ...r, late_minutes: 30, late_status: 'approved' } : r));
+  const days = monthDays({ ym: '2026-11', employee: emp, attendance: att, holidays: [], leaves: [], settings, today: '2026-12-01' });
+  assert.equal(days[1].status, 'present'); assert.equal(days[2].status, 'late_pending'); assert.equal(days[3].status, 'absent'); assert.equal(days[4].status, 'present');
+  const sum = summarize(days, '2026-11');
+  assert.equal(sum.late_marks, 4); assert.equal(sum.late_pending, 1); assert.equal(sum.lop_days, 1);
+  const slip = buildPayslip({ employee: emp, ym: '2026-11', attendance: att, leaves: [], holidays: [], settings, today: '2026-12-01' });
+  assert.equal(slip.net_pay, 29000);                    // 30,000 × 29 ÷ 30
+});
+
+ok('Example 8: a half day costs half a day\'s salary', () => {
+  const p = computePay({ salary: 30000, daysInMonth: 30, lopDays: 0.5 });
+  assert.equal(p.lopAmount, 500); assert.equal(p.net, 29500);   // one day = 1,000; half day = 500
+});
+
+ok('late rule: 3 late marks a month within 1 hour are fine; the 4th, or over an hour, needs a reason', () => {
+  const at = (hhmm) => ts('2026-11-10', hhmm);
+  const prior = (n) => Array.from({ length: n }, (_, i) => ({ employee_id: 'e', work_date: `2026-11-0${i + 2}`, late_minutes: 10 }));
+  assert.deepEqual(lateCheck({ inTime: at('09:58'), settings, attendance: [], employeeId: 'e', today: '2026-11-10' }), { late: 0, needsReason: false, prior: 0 });
+  assert.equal(lateCheck({ inTime: at('10:40'), settings, attendance: prior(2), employeeId: 'e', today: '2026-11-10' }).needsReason, false);
+  assert.equal(lateCheck({ inTime: at('10:40'), settings, attendance: prior(3), employeeId: 'e', today: '2026-11-10' }).needsReason, true);
+  assert.equal(lateCheck({ inTime: at('11:05'), settings, attendance: [], employeeId: 'e', today: '2026-11-10' }).needsReason, true);
 });
 
 console.log('\nAmount in words (Indian system)');
