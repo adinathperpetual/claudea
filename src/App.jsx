@@ -5,10 +5,10 @@ import { api, friendlyError } from './data/api.js';
 import { AppProvider } from './components/AppContext.jsx';
 import { ToastProvider, useToast } from './components/Toast.jsx';
 import Layout from './components/Layout.jsx';
-import Modal from './components/Modal.jsx';
-import { TextInput, Skeleton } from './components/ui.jsx';
+import { Skeleton } from './components/ui.jsx';
 import Logo from './components/Logo.jsx';
 import Login from './pages/Login.jsx';
+import ResetPassword from './pages/ResetPassword.jsx';
 import Home from './pages/Home.jsx';
 import MyAttendance from './pages/MyAttendance.jsx';
 import Leave from './pages/Leave.jsx';
@@ -24,6 +24,7 @@ const TeamAttendance = lazy(() => import('./pages/admin/TeamAttendance.jsx'));
 const LeaveApprovals = lazy(() => import('./pages/admin/LeaveApprovals.jsx'));
 const Payroll = lazy(() => import('./pages/admin/Payroll.jsx'));
 const SettingsPage = lazy(() => import('./pages/admin/Settings.jsx'));
+const Documents = lazy(() => import('./pages/admin/Documents.jsx'));
 
 function PageSkeleton() {
   return (
@@ -33,29 +34,6 @@ function PageSkeleton() {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 pt-4"><Skeleton className="h-40" /><Skeleton className="h-40" /><Skeleton className="h-40" /></div>
       <Skeleton className="h-64" />
     </div>
-  );
-}
-
-function SetNewPassword({ open, onDone }) {
-  const toast = useToast();
-  const [pw, setPw] = useState(''); const [pw2, setPw2] = useState('');
-  const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
-  const submit = async (e) => {
-    e.preventDefault();
-    if (pw.length < 8) return setErr('Use at least 8 characters.');
-    if (pw !== pw2) return setErr('The two passwords don’t match.');
-    setBusy(true); setErr('');
-    try { await api.updatePassword(pw); toast.success('Password updated', { detail: 'Use it next time you sign in.' }); onDone(); }
-    catch (x) { setErr(friendlyError(x)); } finally { setBusy(false); }
-  };
-  return (
-    <Modal open={open} onClose={onDone} title="Set a new password" subtitle="You opened a password reset link. Choose a new password.">
-      <form onSubmit={submit} className="space-y-4 pb-2">
-        <TextInput label="New password" type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} hint="At least 8 characters." />
-        <TextInput label="Type it again" type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} error={err} />
-        <button className="btn-primary w-full" disabled={busy}>{busy ? 'Saving…' : 'Save new password'}</button>
-      </form>
-    </Modal>
   );
 }
 
@@ -86,7 +64,7 @@ function Shell({ initialRecovery, initialAuthError }) {
   useEffect(() => {
     api.getSession().then(setSession);
     return api.onAuth((event, s) => {
-      if (event === 'PASSWORD_RECOVERY') setRecovery(true);
+      if (event === 'PASSWORD_RECOVERY') setRecovery((r) => r || { step: 'new' });
       if (event === 'SIGNED_OUT') { setBase(null); setSession(null); return; }
       if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION' || event === 'USER_UPDATED') setSession(s ?? null);
     });
@@ -113,8 +91,14 @@ function Shell({ initialRecovery, initialAuthError }) {
 
   const signOut = async () => { await api.signOut(); window.history.replaceState(null, '', window.location.pathname + '#/'); setBase(null); setSession(null); toast.info('Signed out'); };
 
+  const exitReset = async () => {
+    await api.signOut().catch(() => {});
+    window.history.replaceState(null, '', window.location.pathname + '#/');
+    setRecovery(null); setBase(null); setSession(null);
+  };
+  if (recovery) return <ResetPassword initial={recovery} onExit={exitReset} />;
   if (session === undefined) return <Splash />;
-  if (!session) return <><Login /><SetNewPassword open={recovery} onDone={() => setRecovery(false)} /></>;
+  if (!session) return <Login onStartReset={(r) => setRecovery(r)} />;
   if (!base) return <Splash />;
   if (!base.me) return <NotLinked onSignOut={signOut} />;
   const isHr = base.me.role === 'hr';
@@ -135,12 +119,12 @@ function Shell({ initialRecovery, initialAuthError }) {
             <Route path="hr/attendance" element={hr(<TeamAttendance />)} />
             <Route path="hr/leave" element={hr(<LeaveApprovals />)} />
             <Route path="hr/payroll" element={hr(<Payroll />)} />
+            <Route path="hr/documents" element={hr(<Documents />)} />
             <Route path="hr/settings" element={hr(<SettingsPage />)} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Routes>
       </HashRouter>
-      <SetNewPassword open={recovery} onDone={() => setRecovery(false)} />
     </AppProvider>
   );
 }

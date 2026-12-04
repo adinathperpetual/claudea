@@ -7,6 +7,8 @@ import { useToast } from '../../components/Toast.jsx';
 import { PageHeader, Segmented, Avatar, LeaveStatus, ErrorNote, SkeletonRows, EmptyState, Select } from '../../components/ui.jsx';
 import { api, friendlyError } from '../../data/api.js';
 import { leaveSummary } from '../../lib/leave.js';
+import LateCard from '../../components/LateCard.jsx';
+import { todayIST, addDays } from '../../lib/dates.js';
 import { fmtDate } from '../../lib/dates.js';
 
 const range = (l) => (l.from_date === l.to_date ? fmtDate(l.from_date) : `${fmtDate(l.from_date, { noYear: true })} – ${fmtDate(l.to_date)}`);
@@ -19,6 +21,17 @@ export default function LeaveApprovals() {
   const [busy, setBusy] = useState(null);
   const emps = useAsync(() => api.listEmployees(), []);
   const leaves = useAsync(() => api.listLeaves(), []);
+  const late = useAsync(() => api.listAttendance({ from: addDays(todayIST(), -62), to: todayIST() }), []);
+  const latePending = (late.data || []).filter((a) => a.late_status === 'pending').sort((a, b) => a.work_date.localeCompare(b.work_date));
+  const lateCount = (a) => (late.data || []).filter((x) => x.employee_id === a.employee_id && Number(x.late_minutes) > 0 && x.work_date.slice(0, 7) === a.work_date.slice(0, 7)).length;
+  const decideLate = async (a, ok) => {
+    setBusy(a.id);
+    try {
+      await api.decideLate(a.id, ok);
+      toast.success(ok ? 'Marked present' : 'Marked absent', { detail: `${byId.get(a.employee_id)?.full_name} · late on ${fmtDate(a.work_date)}` });
+      late.reload();
+    } catch (e) { toast.error('Couldn’t update the late arrival', { detail: friendlyError(e) }); } finally { setBusy(null); }
+  };
 
   const byId = useMemo(() => new Map((emps.data || []).map((e) => [e.id, e])), [emps.data]);
   const balances = useMemo(() => {
@@ -39,8 +52,8 @@ export default function LeaveApprovals() {
   const loading = !emps.data || !leaves.data;
   return (
     <div>
-      <PageHeader title="Leave approvals" subtitle="Approve or reject with one tap. The employee’s balance is shown with each request." />
-      <Segmented id="la-tab" value={tab} onChange={setTab} className="mb-4" options={[{ value: 'waiting', label: 'Waiting', badge: waiting.length || null }, { value: 'all', label: 'All' }, { value: 'balances', label: 'Balances' }]} />
+      <PageHeader title="Leave approvals" subtitle="Approve leave and late arrivals with one tap. The employee’s balance is shown with each request." />
+      <Segmented id="la-tab" value={tab} onChange={setTab} className="mb-4" options={[{ value: 'waiting', label: 'Waiting', badge: waiting.length || null }, { value: 'late', label: 'Late arrivals', badge: latePending.length || null }, { value: 'all', label: 'All' }, { value: 'balances', label: 'Balances' }]} />
       <ErrorNote error={emps.error || leaves.error} onRetry={leaves.reload} />
 
       {loading ? <div className="card p-5"><SkeletonRows rows={5} /></div> : tab === 'waiting' ? (
@@ -71,6 +84,14 @@ export default function LeaveApprovals() {
                 );
               })}
             </AnimatePresence>
+          </div>
+        )
+      ) : tab === 'late' ? (
+        !late.data ? <div className="card p-5"><SkeletonRows rows={3} /></div> : latePending.length === 0 ? (
+          <div className="card"><EmptyState icon={Inbox} title="No late arrivals to review">When someone is more than an hour late, or late more than {settings.late_marks_allowed ?? 3} times in a month, they give a reason and it appears here.</EmptyState></div>
+        ) : (
+          <div className="grid gap-3 md:grid-cols-2">
+            {latePending.map((a) => <LateCard key={a.id} row={a} employee={byId.get(a.employee_id)} monthCount={lateCount(a)} allowed={Number(settings.late_marks_allowed ?? 3)} busy={busy === a.id} onDecide={decideLate} />)}
           </div>
         )
       ) : tab === 'all' ? (

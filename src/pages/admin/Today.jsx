@@ -8,6 +8,7 @@ import { PageHeader, Avatar, ErrorNote, Skeleton, CountUp, EmptyState } from '..
 import { api, friendlyError } from '../../data/api.js';
 import { todayIST, addDays, fmtTime, fmtDate, dayName } from '../../lib/dates.js';
 import { isWeekOff, leaveOn } from '../../lib/attendance.js';
+import LateCard from '../../components/LateCard.jsx';
 
 function Person({ e, right, sub }) {
   return (
@@ -36,7 +37,7 @@ export default function Today() {
   const toast = useToast();
   const today = todayIST();
   const emps = useAsync(() => api.listEmployees(), []);
-  const att = useAsync(() => api.listAttendance({ from: addDays(today, -7), to: today }), [today]);
+  const att = useAsync(() => api.listAttendance({ from: `${today.slice(0, 7)}-01` < addDays(today, -7) ? `${today.slice(0, 7)}-01` : addDays(today, -7), to: today }), [today]);
   const leaves = useAsync(() => api.listLeaves(), []);
 
   const d = useMemo(() => {
@@ -49,14 +50,21 @@ export default function Today() {
     const notIn = active.filter((e) => !todays.get(e.id)?.in_time && !leaveIds.has(e.id));
     const missed = att.data.filter((a) => a.work_date < today && a.in_time && !a.out_time && !a.override_status).map((a) => ({ a, e: emps.data.find((x) => x.id === a.employee_id) })).filter((x) => x.e).sort((x, y) => y.a.work_date.localeCompare(x.a.work_date));
     const pending = leaves.data.filter((l) => l.status === 'pending');
+    const latePending = att.data.filter((a) => a.late_status === 'pending');
     const mm = today.slice(5, 7);
     const bdays = active.filter((e) => e.dob?.slice(5, 7) === mm).sort((a, b) => a.dob.slice(5).localeCompare(b.dob.slice(5)));
-    return { active, todays, onLeave, inNow, notIn, missed, pending, bdays };
+    return { active, todays, onLeave, inNow, notIn, missed, pending, bdays, latePending };
   }, [emps.data, att.data, leaves.data, today]);
 
   const holiday = holidays.find((h) => h.date === today);
   const off = holiday || isWeekOff(today, settings);
   const empName = (id) => emps.data?.find((e) => e.id === id);
+
+  const decideLate = async (a, ok) => {
+    try { await api.decideLate(a.id, ok); toast.success(ok ? 'Marked present' : 'Marked absent', { detail: `${empName(a.employee_id)?.full_name} · late on ${fmtDate(a.work_date)}` }); att.reload(); }
+    catch (e) { toast.error('Couldn’t update the late arrival', { detail: friendlyError(e) }); }
+  };
+  const lateCount = (a) => att.data.filter((x) => x.employee_id === a.employee_id && Number(x.late_minutes) > 0 && x.work_date.slice(0, 7) === a.work_date.slice(0, 7)).length;
 
   const decide = async (l, ok) => {
     try { await api.decideLeave(l.id, ok); toast.success(ok ? 'Leave approved' : 'Leave rejected', { detail: `${empName(l.employee_id)?.full_name} · ${l.days} day${l.days == 1 ? '' : 's'}` }); leaves.reload(); refreshPending(); }
@@ -104,6 +112,11 @@ export default function Today() {
                   </ul>
                 )}
               </Panel>
+              {d.latePending.length > 0 && (
+                <Panel title="Late arrivals to decide" count={d.latePending.length} tone="#C2410C" link={<Link to="/hr/leave" className="text-sm text-cobalt dark:text-cobalt-300 font-medium inline-flex items-center min-h-[44px]">All<ArrowUpRight className="w-4 h-4" /></Link>}>
+                  <div className="divide-y divide-line/60">{d.latePending.slice(0, 3).map((a) => <LateCard key={a.id} compact row={a} employee={empName(a.employee_id)} monthCount={lateCount(a)} allowed={Number(settings.late_marks_allowed ?? 3)} onDecide={decideLate} />)}</div>
+                </Panel>
+              )}
               {d.missed.length > 0 && (
                 <Panel title={<><AlertTriangle className="w-[18px] h-[18px] text-absent" />Missed punch-outs</>} count={d.missed.length} tone="#E1574C" link={<Link to="/hr/attendance" className="text-sm text-cobalt dark:text-cobalt-300 font-medium inline-flex items-center min-h-[44px]">Fix<ArrowUpRight className="w-4 h-4" /></Link>}>
                   <ul className="divide-y divide-line/60">{d.missed.slice(0, 4).map(({ a, e }) => <Person key={a.id} e={e} sub={`${dayName(a.work_date)}, ${fmtDate(a.work_date, { noYear: true })} · in at ${fmtTime(a.in_time)}`} right={<span className="pill bg-absent/10 text-absent">No punch-out</span>} />)}</ul>

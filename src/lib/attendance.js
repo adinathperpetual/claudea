@@ -1,6 +1,6 @@
 // Daily attendance status engine. Shared by the app (calendar, reports, payroll screen)
 // and by scripts/payslips.mjs, so the same rules decide what an employee is paid for.
-import { eachDay, dow, hoursBetween, todayIST, monthStart, monthEnd, parseMonth, daysInMonth } from './dates.js';
+import { eachDay, dow, hoursBetween, todayIST, monthStart, monthEnd, parseMonth, daysInMonth, dateOfTs } from './dates.js';
 
 export const STATUS = {
   present: { label: 'Present', short: 'P', color: '#1F9D6B' },
@@ -13,6 +13,7 @@ export const STATUS = {
   holiday: { label: 'Holiday', short: 'H', color: '#4FB3D9' },
   week_off: { label: 'Week off', short: 'WO', color: '#8B93A1' },
   missed_punch: { label: 'Missed punch-out', short: 'MP', color: '#1F9D6B' },
+  late_pending: { label: 'Late — waiting for HR', short: 'L?', color: '#C2410C' },
   in_progress: { label: 'Working', short: '•', color: '#1D4ED8' },
   not_joined: { label: 'Before joining', short: '–', color: '#B8BEC9' },
   upcoming: { label: '', short: '', color: 'transparent' },
@@ -36,7 +37,26 @@ export const DEFAULT_SETTINGS = {
   half_day_hours: 4.5,
   full_day_hours: 9,
   week_offs: [0],
+  office_start: '10:00',
+  office_end: '19:00',
+  late_buffer_minutes: 60,
+  late_marks_allowed: 3,
 };
+
+/** "10:00:00" → 600 (minutes after midnight). */
+export const toMinutes = (t) => { const [h, m] = String(t || '10:00').split(':').map(Number); return h * 60 + (m || 0); };
+export const officeHours = (settings) => Math.max(0, (toMinutes(settings.office_end || '19:00') - toMinutes(settings.office_start || '10:00')) / 60);
+
+/**
+ * Attendance is tracked from the later of the go-live date and the day the employee was added.
+ * Working days before that count as present for normal office hours (10 am – 7 pm by default)
+ * unless HR records leave or corrects the day.
+ */
+export function trackingFrom(employee, settings) {
+  const added = employee.created_at ? dateOfTs(employee.created_at) : null;
+  const goLive = settings.go_live_date || null;
+  return [added, goLive].filter(Boolean).sort().at(-1) || null;
+}
 
 export function isWeekOff(iso, settings) { return (settings.week_offs ?? [0]).includes(dow(iso)); }
 
@@ -74,13 +94,19 @@ export function dayStatus({ date, employee, row, holidays, leaves, settings, tod
     const status = leave.paid ? (leave.half_day ? 'half_paid_leave' : 'paid_leave') : (leave.half_day ? 'half_unpaid_leave' : 'unpaid_leave');
     return { ...base, status, leave };
   }
+  if (row?.late_status === 'rejected') return { ...base, status: 'absent', late: true, reason: 'Late arrival not approved by HR' };
   if (row?.in_time) {
+    const late = Number(row.late_minutes) > 0;
+    if (row.late_status === 'pending') return { ...base, status: 'late_pending', late, flagged: true };
+    if (row.late_status === 'approved') return { ...base, status: 'present', late };
     if (!row.out_time) {
-      if (date === today) return { ...base, status: 'in_progress' };
-      return { ...base, status: 'missed_punch', flagged: true };
+      if (date === today) return { ...base, status: 'in_progress', late };
+      return { ...base, status: 'missed_punch', flagged: true, late };
     }
-    return { ...base, status: hours >= Number(settings.half_day_hours) ? 'present' : 'half_day' };
+    return { ...base, status: hours >= Number(settings.half_day_hours) ? 'present' : 'half_day', late };
   }
+  const from = trackingFrom(employee, settings);
+  if (from && date < from) return { ...base, status: 'present', assumed: true, hours: officeHours(settings) };
   if (date > today) return { ...base, status: 'upcoming' };
   if (date === today) return { ...base, status: 'pending_today' };
   return { ...base, status: 'absent' };
@@ -100,12 +126,13 @@ export function monthDays({ ym, employee, attendance, holidays, leaves, settings
 /** Counts used by the dashboard, Excel summary and payslip. */
 export function summarize(days, ym) {
   const { y, m } = parseMonth(ym);
-  const s = { present: 0, half_day: 0, paid_leave: 0, unpaid_leave: 0, absent: 0, holiday: 0, week_off: 0, missed_punch: 0, not_joined: 0, hours: 0, lop_days: 0, days_in_month: daysInMonth(y, m) };
+  const s = { late_marks: 0, late_pending: 0, present: 0, half_day: 0, paid_leave: 0, unpaid_leave: 0, absent: 0, holiday: 0, week_off: 0, missed_punch: 0, not_joined: 0, hours: 0, lop_days: 0, days_in_month: daysInMonth(y, m) };
   for (const d of days) {
     switch (d.status) {
       case 'present': s.present++; break;
       case 'missed_punch': s.present++; s.missed_punch++; break;
       case 'in_progress': s.present++; break;
+      case 'late_pending': s.present++; s.late_pending++; break;
       case 'half_day': s.half_day++; break;
       case 'paid_leave': s.paid_leave++; break;
       case 'half_paid_leave': s.paid_leave += 0.5; s.present += 0.5; break;
@@ -117,6 +144,7 @@ export function summarize(days, ym) {
       case 'not_joined': s.not_joined++; break;
       default: break;
     }
+    if (d.late) s.late_marks++;
     s.lop_days += LOP[d.status] ?? 0;
     if (d.hours) s.hours += d.hours;
   }
@@ -131,7 +159,7 @@ export function attendancePercent(days) {
   for (const d of days) {
     if (['holiday', 'week_off', 'upcoming', 'pending_today', 'not_joined', 'in_progress'].includes(d.status)) continue;
     total++;
-    if (d.status === 'present' || d.status === 'missed_punch' || d.status === 'paid_leave') worked += 1;
+    if (['present', 'missed_punch', 'paid_leave', 'late_pending'].includes(d.status)) worked += 1;
     else if (d.status === 'half_day' || d.status === 'half_paid_leave' || d.status === 'half_unpaid_leave') worked += 0.5;
   }
   return total ? Math.round((worked / total) * 100) : null;

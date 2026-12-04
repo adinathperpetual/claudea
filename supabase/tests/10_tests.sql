@@ -5,7 +5,8 @@ set client_min_messages = warning;
 -- Freeze "today" so the numbers below are stable.
 create or replace function public.today_ist() returns date language sql stable as $$ select date '2026-12-03' $$;
 
-update settings set go_live_date = '2026-04-01', leave_per_month = 1.5, week_offs = '{0}', company_name = 'Perpetual Capital' where id = 1;
+update settings set go_live_date = '2026-04-01', leave_per_month = 1.5, week_offs = '{0}', company_name = 'Perpetual Capital',
+       office_start = '23:59:59' where id = 1;   -- nobody is late in the main tests
 insert into holidays values ('2026-12-25', 'Christmas') on conflict do nothing;
 insert into office_locations (name, lat, lng, radius_m) values ('Head Office', 19.0760, 72.8777, 150);
 insert into employees (emp_code, full_name, email, joining_date, role, opening_leave, monthly_salary, dob, aadhaar, pan, mobile)
@@ -169,3 +170,62 @@ do $$ begin
 end $$;
 commit;
 select 'ok: signed-out visitors blocked' as test;
+
+-- ---------- late arrivals ----------
+create or replace function public.today_ist() returns date language sql stable as $$ select date '2026-12-10' $$;
+-- office opened 30 minutes ago (IST), so punching now is 30 minutes late
+update settings set office_start = ((now() at time zone 'Asia/Kolkata') - interval '30 minutes')::time, late_buffer_minutes = 60, late_marks_allowed = 3;
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a3';
+do $$ declare r json; begin
+  r := punch(19.0760, 72.8777, 10);                      -- 1st late mark this month, within the hour: accepted
+  assert (r->>'late_minutes')::int between 29 and 31 and r->>'late_status' is null, 'FAIL: first late mark ' || r::text;
+end $$;
+commit;
+-- give B three earlier late marks this month, then try again as a fresh day
+delete from attendance where employee_id = (select id from employees where emp_code = 'PC003') and work_date = '2026-12-10';
+insert into attendance (employee_id, work_date, in_time, out_time, late_minutes)
+select id, d, now(), now(), 20 from employees, (values (date '2026-12-07'), (date '2026-12-08'), (date '2026-12-09')) v(d) where emp_code = 'PC003';
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a3';
+do $$ declare r json; begin
+  begin perform punch(19.0760, 72.8777, 10); raise exception 'FAIL: 4th late mark without reason accepted';
+  exception when others then if sqlerrm not like 'LATE_REASON_REQUIRED: You are 3_ min late%' then raise; end if; end;
+  r := punch(19.0760, 72.8777, 10, 'Train delayed at Dadar');
+  assert r->>'late_status' = 'pending', 'FAIL: 4th late mark not pending ' || r::text;
+  begin perform decide_late((r->'row'->>'id')::bigint, true); raise exception 'FAIL: employee decided own late';
+  exception when others then if sqlerrm not like 'Only HR%' then raise; end if; end;
+end $$;
+commit;
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+do $$ declare r attendance; begin
+  r := decide_late((select id from attendance where late_status = 'pending'), false);
+  assert r.late_status = 'rejected', 'FAIL: HR reject late';
+  assert (select count(*) from hr_documents) = 0, 'FAIL: documents not readable by HR';
+end $$;
+commit;
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a2';
+do $$ begin
+  begin insert into hr_documents (employee_id, doc_type, title, data) values (current_employee_id(), 'x', 'x', '{}');
+        raise exception 'FAIL: employee wrote a document';
+  exception when insufficient_privilege then null; end;
+end $$;
+commit;
+-- more than an hour late needs a reason even with no earlier late marks
+update settings set office_start = ((now() at time zone 'Asia/Kolkata') - interval '90 minutes')::time;
+create or replace function public.today_ist() returns date language sql stable as $$ select date '2026-12-11' $$;
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a2';
+do $$ begin
+  begin perform punch(19.0760, 72.8777, 10); raise exception 'FAIL: 90 min late without reason accepted';
+  exception when others then if sqlerrm not like 'LATE_REASON_REQUIRED: You are 9_ min late%' then raise; end if; end;
+end $$;
+commit;
+select 'ok: late marks — buffer, 3 a month, reason, HR decision; documents HR-only' as test;

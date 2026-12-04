@@ -4,6 +4,8 @@ import { motion } from 'framer-motion';
 import { BarChart, Bar, XAxis, ResponsiveContainer, Tooltip, AreaChart, Area, Cell } from 'recharts';
 import { LogIn, LogOut, CheckCircle2, CalendarHeart, Cake, ArrowUpRight, Plane, Navigation } from 'lucide-react';
 import PunchDial from '../components/PunchDial.jsx';
+import Modal from '../components/Modal.jsx';
+import { Field } from '../components/ui.jsx';
 import { useApp } from '../components/AppContext.jsx';
 import { useAsync, useGeolocation, getFreshPosition, vibrate } from '../components/hooks.js';
 import { useToast } from '../components/Toast.jsx';
@@ -42,23 +44,37 @@ function PunchHero({ me, settings, offices, today, row, onPunched }) {
   const near = geo.status === 'ok' ? nearestOffice(geo.lat, geo.lng, geo.accuracy, offices) : null;
   const [busy, setBusy] = useState(false);
   const [pulse, setPulse] = useState(0);
+  const [lateAsk, setLateAsk] = useState(null);   // { message } when a late reason is needed
+  const [lateReason, setLateReason] = useState('');
+  const [lateErr, setLateErr] = useState('');
   const state = !row?.in_time ? 'in' : !row?.out_time ? 'out' : 'done';
 
-  const punch = async () => {
+  const punch = async (reason) => {
     vibrate(10);
     setBusy(true);
     try {
       let pos;
-      try { pos = await getFreshPosition(); } catch (e) { if (!IS_DEMO) throw e; pos = { lat: null, lng: null, accuracy: 0 }; }
-      const r = await api.punch(pos);
+      try { pos = await getFreshPosition(geo); } catch (e) { if (!IS_DEMO) throw e; pos = { lat: null, lng: null, accuracy: 0 }; }
+      const r = await api.punch({ ...pos, lateReason: reason });
       setPulse((p) => p + 1);
       vibrate([25, 50, 25]);
-      toast.success(`Punched ${r.action} at ${fmtTime(r.time)}`, { detail: r.simulated ? `Demo: location simulated at ${r.office}` : `${r.office} · ${fmtDistance(r.distance_m)} away` });
+      setLateAsk(null); setLateReason('');
+      const where = r.simulated ? `Demo: location simulated at ${r.office}` : `${r.office} · ${fmtDistance(r.distance_m)} away`;
+      const lateNote = r.action === 'in' && r.late_minutes > 0 ? (r.late_status === 'pending' ? ' · Late — sent to HR for approval' : ' · Late mark recorded') : '';
+      toast.success(`Punched ${r.action} at ${fmtTime(r.time)}`, { detail: where + lateNote });
       onPunched();
     } catch (e) {
+      const msg = e?.message || '';
+      if (/^LATE_REASON_REQUIRED:/.test(msg)) { setLateAsk({ message: friendlyError(e) }); setLateErr(''); return; }
       vibrate(120);
-      toast.error(state === 'out' ? 'Couldn’t punch out' : 'Couldn’t punch in', { detail: friendlyError(e) });
+      if (lateAsk) setLateErr(friendlyError(e));
+      else toast.error(state === 'out' ? 'Couldn’t punch out' : 'Couldn’t punch in', { detail: friendlyError(e) });
     } finally { setBusy(false); }
+  };
+  const submitLate = (e) => {
+    e.preventDefault();
+    if (lateReason.trim().length < 3) { setLateErr('Write a short reason, e.g. “Train delayed at Dadar”.'); return; }
+    punch(lateReason.trim());
   };
 
   const officeName = offices.find((o) => o.id === row?.in_office_id)?.name;
@@ -76,7 +92,7 @@ function PunchHero({ me, settings, offices, today, row, onPunched }) {
         <div className="py-5 sm:py-6"><PunchDial inTime={row?.in_time} outTime={row?.out_time} fullDayHours={Number(settings.full_day_hours)} halfDayHours={Number(settings.half_day_hours)} pulse={pulse} /></div>
         <div className="flex flex-col items-center gap-3">
           {state !== 'done' ? (
-            <motion.button whileTap={{ scale: 0.97 }} onClick={punch} disabled={busy}
+            <motion.button whileTap={{ scale: 0.97 }} onClick={() => punch()} disabled={busy}
               className={`btn !min-h-[54px] w-full max-w-xs !rounded-2xl text-[16px] font-semibold ${state === 'in' ? 'bg-cobalt hover:bg-cobalt-500 text-white shadow-[0_10px_30px_-8px_rgba(29,78,216,0.8)]' : 'bg-white text-navy hover:bg-white/90'}`}>
               {state === 'in' ? <LogIn className="w-5 h-5" /> : <LogOut className="w-5 h-5" />}
               {busy ? 'Checking your location…' : state === 'in' ? 'Punch in' : 'Punch out'}
@@ -93,6 +109,14 @@ function PunchHero({ me, settings, offices, today, row, onPunched }) {
           </p>
         </div>
       </div>
+      <Modal open={!!lateAsk} onClose={() => setLateAsk(null)} title="You’re late today" subtitle={lateAsk?.message}
+        footer={<><button type="button" className="btn-ghost" onClick={() => setLateAsk(null)}>Cancel</button><button form="late-form" className="btn-primary" disabled={busy}>{busy ? 'Punching in…' : 'Punch in with reason'}</button></>}>
+        <form id="late-form" onSubmit={submitLate} className="pb-2">
+          <Field label="Reason for coming late" htmlFor="late-reason" error={lateErr} hint="HR will decide whether today counts as present.">
+            <textarea id="late-reason" className="input py-2.5 min-h-[88px]" value={lateReason} onChange={(e) => setLateReason(e.target.value)} placeholder="e.g. Train delayed at Dadar" />
+          </Field>
+        </form>
+      </Modal>
     </section>
   );
 }

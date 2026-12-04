@@ -65,6 +65,16 @@ Only emails in the employee list can create a login. That includes this first HR
    - the **anon public** key;
    - the **service_role** key. Keep the service_role key secret: it can read everything.
 
+### Step 3b — Password reset email (code + link)
+
+So that "Forgot password" sends a 6-digit code and a link that opens the app's own reset screen:
+
+1. In Supabase, open **Authentication → Emails → Reset Password**.
+2. Set **Subject** to `Reset your Perpetual Capital HRMS password`.
+3. Replace the message body with the contents of [`supabase/email-templates/reset-password.html`](supabase/email-templates/reset-password.html), and click **Save**.
+
+Employees can then reset their password in four steps: enter email → enter the code (or tap the link) → choose a new password → back to sign in.
+
 ### Step 4 — Add the GitHub secrets
 
 In this repository on GitHub, open **Settings → Secrets and variables → Actions → New repository secret** and add each of these:
@@ -110,6 +120,13 @@ Microsoft 365 blocks apps from sending mail until you allow it for the mailbox.
    - **Leave and attendance policy:** check leave per month (default 1.5), half-day hours (default 4.5), full-day hours and weekly offs (default Sunday).
 4. Go to **HR desk → Employees** and add everyone. Each person then opens the app, taps **First time** and creates their own password with their work email.
 
+### Step 7b — Bulk uploads, documents and reports
+
+- **Holiday calendar:** Settings → Holidays → **Upload calendar** → download the template, fill it in, upload it. You see every row (with any errors) before it's saved.
+- **Employees:** Employees → **Import** → same steps. Rows with errors are skipped so you can fix them and upload again.
+- **Documents** (HR desk → Documents): Performance Report, Promotion Letter, Increment Letter, Bonus / Incentive Letter, Warning Letter and Closure Documents (relieving letter, experience certificate, full and final settlement). Pick the employee, fill in a few fields, edit the text if you like, then **Save & download PDF**. Every letter is kept under **Issued**.
+- **Reports:** employees download their attendance report and leave tracker as PDF. HR downloads the team attendance report as Excel or PDF.
+
 ### Step 8 — Test the payslip email with a dry run
 
 1. In GitHub, open **Actions → Monthly salary slips (Perpetual Capital HRMS) → Run workflow**.
@@ -125,6 +142,8 @@ Microsoft 365 blocks apps from sending mail until you allow it for the mailbox.
    - Anyone who has already been emailed that month is skipped.
    - To send again, run it by hand with **Email again** ticked.
    - Emails go out 2.5 seconds apart.
+
+HR can also click **Generate all payslips** in **HR desk → Payroll** at any time: every employee's slip for that month is saved and appears on their **Payslips** screen straight away, and **Download all (PDF)** gives HR every slip in one file. The emails still go out on the 5th (or when the workflow is run by hand).
 
 Before the 5th, HR should open **HR desk → Payroll**, choose last month and enter any **Bonus**, **Incentive** or **Other deduction**. Each box saves as you leave it.
 
@@ -156,6 +175,20 @@ It opens full-screen with the **PC HRMS** icon. The first time someone punches i
 
 HR can correct any day from **Team attendance**. A reason is required, and the employee sees it.
 
+**Days before tracking started.** Attendance is tracked from the later of the go-live date and the day the employee was added. Working days before that count as **present for normal office hours (10:00 am – 7:00 pm by default)**, unless HR records leave or corrects the day.
+
+**Late arrivals** (office opens at 10:00 am by default; all numbers are in Settings):
+
+| Situation | What happens |
+|---|---|
+| Punch in after opening time | A **late mark** is recorded. |
+| Up to 3 late marks in a month, each within 1 hour | Accepted. The day counts normally. |
+| The 4th late mark in a month, or more than 1 hour late | The employee must type a reason. The day shows **Late — waiting for HR** (counted as present until decided). |
+| HR taps **Present** | The day counts as present. |
+| HR taps **Absent** | The day counts as absent (1 loss-of-pay day). |
+
+HR decides from **Leave approvals → Late arrivals**, the **Today** screen, or by tapping the day in **Team attendance**. Reports show the number of late marks and flag "more than 3 this month"; the 1-hour allowance is not shown.
+
 **Salary:**
 
 ```
@@ -175,6 +208,8 @@ Example: November has 30 days. Someone earns ₹60,000 and was absent 2 days, wo
 - Loss of pay = 2 + 0.5 + 1 = 3.5 days, so paid days = 26.5.
 - Earned salary = 60,000 × 26.5 ÷ 30 = ₹53,000.
 - With a ₹5,000 bonus, ₹2,000 incentive and ₹1,500 other deduction, net pay is **₹58,500**.
+
+In short, each day is worth `monthly salary ÷ days in month`. A **half day costs half a day's pay**, an absence or unpaid leave costs a full day, and paid leave, holidays and week offs cost nothing. For a ₹30,000 salary in a 30-day month, one day is ₹1,000: a half day deducts ₹500, an absence ₹1,000.
 
 **Paid leave:**
 

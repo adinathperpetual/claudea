@@ -2,29 +2,32 @@
 import * as XLSX from 'xlsx';
 import { STATUS } from './attendance.js';
 import { dayName, fmtTime, fmtDate, monthLabel } from './dates.js';
+import { dayRemarks, lateNote } from './reportPdf.js';
+
+const hm = (t) => { const [h, m] = String(t || '10:00').split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m || 0).padStart(2, '0')} ${h >= 12 ? 'pm' : 'am'}`; };
 
 const hrs = (h) => (h == null ? '' : Math.round(h * 100) / 100);
 
-function summaryRow(emp, s) {
+function summaryRow(emp, s, settings) {
   return {
     'Employee ID': emp.emp_code, Name: emp.full_name, Department: emp.department || '',
     Present: s.present, 'Half days': s.half_day, 'Paid leave': s.paid_leave, 'Unpaid leave': s.unpaid_leave,
-    Absent: s.absent, Holidays: s.holiday, 'Week offs': s.week_off, 'Missed punch-outs': s.missed_punch,
+    Absent: s.absent, Holidays: s.holiday, 'Week offs': s.week_off, 'Missed punch-outs': s.missed_punch, 'Late marks': lateNote(s, settings),
     Hours: s.hours, 'Loss-of-pay days': s.lop_days, 'Paid days': s.paid_days,
   };
 }
 
-function logRows(emp, days, offices) {
+function logRows(emp, days, offices, settings) {
   const officeName = (id) => offices.find((o) => o.id === id)?.name || '';
   return days.filter((d) => d.status !== 'upcoming').map((d) => ({
     'Employee ID': emp.emp_code, Name: emp.full_name,
     Date: d.date, Day: dayName(d.date), Status: STATUS[d.status]?.label || d.status,
-    'Punch in': d.row?.in_time ? fmtTime(d.row.in_time) : '',
-    'Punch out': d.row?.out_time ? fmtTime(d.row.out_time) : '',
+    'Punch in': d.row?.in_time ? fmtTime(d.row.in_time) : d.assumed ? hm(settings?.office_start) : '',
+    'Punch out': d.row?.out_time ? fmtTime(d.row.out_time) : d.assumed ? hm(settings?.office_end) : '',
     Hours: hrs(d.hours),
     'Distance in (m)': d.row?.in_distance_m ?? '', 'Distance out (m)': d.row?.out_distance_m ?? '',
     Office: officeName(d.row?.in_office_id),
-    Remarks: [d.holiday, d.corrected ? `Corrected by HR: ${d.reason}` : '', d.status === 'missed_punch' ? 'No punch-out recorded' : '', d.leave?.reason].filter(Boolean).join(' · '),
+    Remarks: dayRemarks(d),
   }));
 }
 
@@ -37,15 +40,15 @@ function sheet(rows, widths) {
 /**
  * @param {Array<{employee, days, summary}>} people
  */
-export function attendanceWorkbook({ ym, people, offices = [] }) {
+export function attendanceWorkbook({ ym, people, offices = [], settings }) {
   const wb = XLSX.utils.book_new();
   const single = people.length === 1;
   const summary = single
-    ? Object.entries(summaryRow(people[0].employee, people[0].summary)).map(([Item, Value]) => ({ Item, Value }))
-    : people.map((p) => summaryRow(p.employee, p.summary));
+    ? Object.entries(summaryRow(people[0].employee, people[0].summary, settings)).map(([Item, Value]) => ({ Item, Value }))
+    : people.map((p) => summaryRow(p.employee, p.summary, settings));
   const head = [{ Item: 'Perpetual Capital HRMS — Attendance report', Value: monthLabel(ym) }];
   XLSX.utils.book_append_sheet(wb, sheet(single ? [...head, ...summary] : summary, { Name: 24, Item: 40, Value: 20 }), 'Summary');
-  const log = people.flatMap((p) => logRows(p.employee, p.days, offices));
+  const log = people.flatMap((p) => logRows(p.employee, p.days, offices, settings));
   const cols = single ? log.map(({ 'Employee ID': _a, Name: _b, ...r }) => r) : log;
   XLSX.utils.book_append_sheet(wb, sheet(cols, { Name: 24, Remarks: 40, Status: 18 }), 'Daily log');
   return wb;

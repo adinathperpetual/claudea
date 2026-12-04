@@ -9,7 +9,8 @@ import Modal from '../../components/Modal.jsx';
 import { api, friendlyError } from '../../data/api.js';
 import { todayIST, monthOf, monthStart, monthEnd, eachDay, dow, DAY_SHORT, fmtDate, dayName, monthLabel } from '../../lib/dates.js';
 import { monthDays, summarize, STATUS, CORRECTABLE } from '../../lib/attendance.js';
-import { saveWorkbook } from '../../components/download.js';
+import { saveWorkbook, saveBytes } from '../../components/download.js';
+import { useBrand } from '../../components/Brand.jsx';
 
 function Correct({ cell, onClose, onSaved }) {
   const { offices, me } = useApp();
@@ -18,6 +19,11 @@ function Correct({ cell, onClose, onSaved }) {
   const [reason, setReason] = useState(cell?.day.corrected ? cell.day.reason || '' : '');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const decideLate = async (ok) => {
+    setBusy(true);
+    try { await api.decideLate(cell.day.row.id, ok); toast.success(ok ? 'Marked present' : 'Marked absent', { detail: `${cell.emp.full_name} · ${fmtDate(cell.day.date)}` }); onSaved(); onClose(); }
+    catch (e) { setErr(friendlyError(e)); } finally { setBusy(false); }
+  };
   const save = async (clear) => {
     if (!clear && !status) return setErr('Pick the status this day should have.');
     if (!clear && reason.trim().length < 3) return setErr('Add a reason — it’s kept on record and shown to the employee.');
@@ -34,6 +40,15 @@ function Correct({ cell, onClose, onSaved }) {
       {cell && (
         <div className="space-y-5 pb-2">
           <DayDetail day={cell.day} offices={offices} />
+          {cell.day.row?.late_status === 'pending' && (
+            <div className="rounded-2xl bg-[#C2410C]/[0.07] p-4">
+              <p className="font-medium">Late arrival waiting for your decision</p>
+              <div className="grid grid-cols-2 gap-2 mt-3">
+                <button className="btn bg-present text-white hover:bg-present/90" disabled={busy} onClick={() => decideLate(true)}>Present</button>
+                <button className="btn-danger" disabled={busy} onClick={() => decideLate(false)}>Absent</button>
+              </div>
+            </div>
+          )}
           <div className="rounded-2xl border border-line/70 p-4 space-y-4">
             <div className="flex items-center gap-2 font-medium"><PencilLine className="w-4 h-4 text-cobalt" />Correct this day</div>
             <Select label="Set status to" name="status" value={status} onChange={(e) => setStatus(e.target.value)}>
@@ -52,6 +67,7 @@ function Correct({ cell, onClose, onSaved }) {
 
 export default function TeamAttendance() {
   const { settings, holidays, offices } = useApp();
+  const brand = useBrand();
   const toast = useToast();
   const today = todayIST();
   const [ym, setYm] = useState(monthOf(today));
@@ -71,14 +87,19 @@ export default function TeamAttendance() {
   const flagged = rows?.reduce((a, r) => a + r.summary.missed_punch, 0) || 0;
 
   const download = async () => {
-    await saveWorkbook((await import('../../lib/report.js')).attendanceWorkbook({ ym, offices, people: rows }), `Attendance-all-${ym}.xlsx`);
-    toast.success('Team attendance report downloaded', { detail: `${monthLabel(ym)} · ${rows.length} people` });
+    await saveWorkbook((await import('../../lib/report.js')).attendanceWorkbook({ ym, offices, settings, people: rows }), `Attendance-all-${ym}.xlsx`);
+    toast.success('Team attendance report downloaded', { detail: `${monthLabel(ym)} · ${rows.length} people · Excel` });
+  };
+  const downloadPdf = async () => {
+    const { attendancePdf } = await import('../../lib/reportPdf.js');
+    saveBytes(await attendancePdf({ ym, offices, settings, brand, company: settings.company_name, people: rows }), `Attendance-all-${ym}.pdf`);
+    toast.success('Team attendance report downloaded', { detail: `${monthLabel(ym)} · ${rows.length} people · PDF` });
   };
 
   return (
     <div>
       <PageHeader title="Team attendance" subtitle={`Tap any cell to see punches or correct the day.${flagged ? ` ${flagged} missed punch-out${flagged > 1 ? 's' : ''} to review (red outline).` : ''}`}
-        actions={<><MonthSwitcher value={ym} onChange={setYm} max={monthOf(today)} /><button className="btn-outline" onClick={download} disabled={!rows}><Download className="w-4 h-4" />Excel</button></>} />
+        actions={<><MonthSwitcher value={ym} onChange={setYm} max={monthOf(today)} /><button className="btn-outline" onClick={download} disabled={!rows}><Download className="w-4 h-4" />Excel</button><button className="btn-outline" onClick={downloadPdf} disabled={!rows}><Download className="w-4 h-4" />PDF</button></>} />
       <ErrorNote error={emps.error || att.error || leaves.error} onRetry={att.reload} />
       <section className="card overflow-hidden">
         {!rows ? <div className="p-5"><Skeleton className="h-80" /></div> : (

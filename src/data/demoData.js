@@ -91,7 +91,7 @@ export function makeDemoData(today = todayIST()) {
       if (!isToday && x < 0.035) continue;                                             // absent
       const officeId = e.address.includes('Pune') ? 2 : 1;
       const o = offices[officeId - 1];
-      const inMin = 9 * 60 + 2 + Math.floor(r() * 70);
+      const inMin = 9 * 60 + 18 + Math.floor(r() * 44);
       let outMin = inMin + 8.6 * 60 + Math.floor(r() * 95);
       if (leave?.half_day || x > 0.975) outMin = inMin + 3.5 * 60 + Math.floor(r() * 50);
       const missed = !isToday && x > 0.955 && x <= 0.975;
@@ -100,12 +100,17 @@ export function makeDemoData(today = todayIST()) {
         id: attId++, employee_id: e.id, work_date: d,
         in_time: new Date(ist(d, inMin)).toISOString(), in_lat: o.lat + jitter(), in_lng: o.lng + jitter(), in_accuracy_m: 12 + Math.round(r() * 30), in_distance_m: 8 + Math.round(r() * 70), in_office_id: o.id,
         out_time: null, out_lat: null, out_lng: null, out_distance_m: null, out_office_id: null,
-        override_status: null, override_reason: null,
+        override_status: null, override_reason: null, late_minutes: Math.max(0, inMin - 600), late_reason: null, late_status: null,
       };
       if (!isToday && !missed) Object.assign(row, { out_time: new Date(ist(d, outMin)).toISOString(), out_lat: o.lat + jitter(), out_lng: o.lng + jitter(), out_accuracy_m: 15, out_distance_m: 10 + Math.round(r() * 60), out_office_id: o.id });
       attendance.push(row);
     }
   }
+  // Late arrivals for HR to decide: one today, one earlier this month.
+  const rohanToday = attendance.find((a) => a.employee_id === 'emp-rohan' && a.work_date === today);
+  if (rohanToday) Object.assign(rohanToday, { in_time: new Date(ist(today, 11 * 60 + 14)).toISOString(), late_minutes: 74, late_reason: 'Local train cancelled at Thane — took the next one', late_status: 'pending' });
+  const snehaLate = attendance.filter((a) => a.employee_id === 'emp-sneha' && a.work_date < today && a.work_date.slice(0, 7) === today.slice(0, 7)).slice(0, 1);
+  snehaLate.forEach((a) => Object.assign(a, { in_time: new Date(ist(a.work_date, 10 * 60 + 25)).toISOString(), late_minutes: 25 }));
   // One HR correction so the feature is visible.
   const fix = attendance.find((a) => a.employee_id === 'emp-rohan' && a.work_date < addDays(today, -10));
   if (fix) Object.assign(fix, { override_status: 'present', override_reason: 'Client meeting at Lower Parel — confirmed by manager' });

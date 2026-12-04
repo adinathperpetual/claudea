@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
-import { Search, Plus, Download, Users, ChevronRight } from 'lucide-react';
+import { Search, Plus, Download, Users, ChevronRight, FileSpreadsheet } from 'lucide-react';
+import ImportDialog from '../../components/ImportDialog.jsx';
+import * as importers from '../../lib/importers.js';
 import { useApp } from '../../components/AppContext.jsx';
 import { useAsync } from '../../components/hooks.js';
 import { useToast } from '../../components/Toast.jsx';
@@ -75,6 +77,7 @@ export default function Employees() {
   const [q, setQ] = useState('');
   const [show, setShow] = useState('active');
   const [edit, setEdit] = useState(null);
+  const [imp, setImp] = useState(false);
 
   const list = useMemo(() => {
     const s = q.trim().toLowerCase();
@@ -86,7 +89,7 @@ export default function Employees() {
   return (
     <div>
       <PageHeader title="Employees" subtitle={emps.data ? `${emps.data.filter((e) => e.active).length} active · only these emails can create a login` : ' '}
-        actions={<><button className="btn-outline" onClick={exportX} disabled={!list.length}><Download className="w-4 h-4" />Excel</button><button className="btn-primary" onClick={() => setEdit(BLANK)}><Plus className="w-4 h-4" />Add employee</button></>} />
+        actions={<><button className="btn-outline" onClick={() => setImp(true)}><FileSpreadsheet className="w-4 h-4" />Import</button><button className="btn-outline" onClick={exportX} disabled={!list.length}><Download className="w-4 h-4" />Excel</button><button className="btn-primary" onClick={() => setEdit(BLANK)}><Plus className="w-4 h-4" />Add employee</button></>} />
       <div className="flex flex-wrap gap-3 mb-4">
         <label className="relative flex-1 min-w-[220px]">
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-[18px] h-[18px] text-muted" />
@@ -129,6 +132,11 @@ export default function Employees() {
           </>
         )}
       </section>
+      <ImportDialog open={imp} onClose={() => setImp(false)} title="Import employees" subtitle="Add many employees at once from an Excel file. Each can then create a login with their work email." noun="employee"
+        templateName="Employee-import-template.xlsx" makeTemplate={async () => importers.employeeTemplate()}
+        parse={(rows) => importers.parseEmployees(rows, emps.data || [])}
+        columns={[{ label: 'ID', get: (d) => d.emp_code }, { label: 'Name', get: (d) => d.full_name }, { label: 'Email', get: (d) => d.email }, { label: 'Joined', get: (d) => d.joining_date && fmtDate(d.joining_date) }, { label: 'Salary', get: (d) => d.monthly_salary !== '' && inr(d.monthly_salary) }, { label: 'Role', get: (d) => (d.role === 'hr' ? 'HR' : 'Employee') }]}
+        importRows={async (list) => { let n = 0; try { for (const e of list) { await api.saveEmployee(e); n++; } } finally { emps.reload(); } return n; }} />
       {edit && <EmployeeForm open={!!edit} initial={edit} existing={emps.data || []} onClose={() => setEdit(null)} onSaved={emps.reload} />}
     </div>
   );

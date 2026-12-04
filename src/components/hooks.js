@@ -50,16 +50,20 @@ export function useGeolocation(enabled = true) {
   return pos;
 }
 
-/** One fresh, high-accuracy reading (used at the moment of punching). */
-export function getFreshPosition() {
+/**
+ * One fresh, high-accuracy reading (used at the moment of punching).
+ * If GPS is slow, falls back to the live reading from the last minute (`recent`).
+ */
+export function getFreshPosition(recent) {
+  const usable = recent?.status === 'ok' && Date.now() - (recent.at || 0) < 60000;
   return new Promise((resolve, reject) => {
     if (!('geolocation' in navigator)) return reject(new Error('This device can’t share its location. Try a phone with GPS.'));
     navigator.geolocation.getCurrentPosition(
       (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy }),
-      (e) => reject(new Error(e.code === 1
+      (e) => (e.code !== 1 && usable ? resolve({ lat: recent.lat, lng: recent.lng, accuracy: recent.accuracy }) : reject(new Error(e.code === 1
         ? 'Location access is blocked. Allow location for this site in your browser settings, then try again.'
-        : 'Couldn’t get your location. Step outside or near a window, make sure GPS is on, and try again.')),
-      { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 },
+        : 'Couldn’t get your location. Step outside or near a window, make sure GPS is on, and try again.'))),
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: usable ? 10000 : 20000 },
     );
   });
 }

@@ -21,7 +21,7 @@ function Rings() {
   );
 }
 
-export default function Login() {
+export default function Login({ onStartReset }) {
   const toast = useToast();
   const [mode, setMode] = useState('signin');
   const [email, setEmail] = useState('');
@@ -50,7 +50,7 @@ export default function Login() {
         if (r.needsConfirmation) setSent({ title: 'Check your inbox', body: `We sent a confirmation link to ${email}. Open it on this device to finish setting up your login.` });
         else toast.success('Your login is ready');
       }
-      if (mode === 'forgot') { await api.sendReset(email); setSent({ title: 'Reset link sent', body: `If ${email} is registered, a link to set a new password is on its way. It expires in an hour.` }); }
+      if (mode === 'forgot') { await api.sendReset(email); onStartReset?.({ step: 'code', email: email.trim() }); }
     } catch (x) { setErr({ form: friendlyError(x) }); } finally { setBusy(false); }
   };
 
@@ -76,7 +76,7 @@ export default function Login() {
           <p className="text-muted text-[15px] mt-1 mb-5">
             {mode === 'signin' && 'Use your work email and password.'}
             {mode === 'first' && 'First time here? Use the work email HR registered for you.'}
-            {mode === 'forgot' && 'We’ll email you a link to choose a new password.'}
+            {mode === 'forgot' && 'We’ll email you a code and a link to set a new password.'}
           </p>
           <Segmented id="login" className="w-full mb-6" size="sm" value={mode} onChange={switchMode}
             options={[{ value: 'signin', label: 'Sign in' }, { value: 'first', label: 'First time' }, { value: 'forgot', label: 'Forgot password' }]} />
@@ -98,7 +98,7 @@ export default function Login() {
                 {mode === 'first' && <TextInput label="Type it again" name="password2" type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} error={err.pw2} />}
                 {err.form && <p className="rounded-xl bg-absent/[0.07] border border-absent/20 text-[14px] px-3.5 py-2.5" role="alert">{err.form}</p>}
                 <button className="btn-primary w-full !min-h-[48px]" disabled={busy}>
-                  {busy ? 'Please wait…' : mode === 'signin' ? 'Sign in' : mode === 'first' ? 'Create password' : 'Send reset link'}
+                  {busy ? 'Please wait…' : mode === 'signin' ? 'Sign in' : mode === 'first' ? 'Create password' : 'Send reset code'}
                   {!busy && <ArrowRight className="w-4 h-4" />}
                 </button>
               </motion.form>

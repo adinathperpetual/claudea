@@ -2,12 +2,20 @@
 // Usage: npm run build && npx vite preview --port 4173 &  then  node scripts/ui-check.mjs [outDir]
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
+import * as XLSX from 'xlsx';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 
 const BASE = process.env.BASE_URL || 'http://localhost:4173/';
 const OUT = process.argv[2] || 'ui-check-out';
 mkdirSync(OUT, { recursive: true });
+// Sample upload files for the import screens
+XLSX.writeFile((() => { const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet([{ Date: '2027-01-26', 'Holiday name': 'Republic Day' }, { Date: '15-08-2027', 'Holiday name': 'Independence Day' }, { Date: '2027-02-31', 'Holiday name': 'Bad date' }]), 'Fill this in'); return wb; })(), `${OUT}/holidays.xlsx`);
+XLSX.writeFile((() => { const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet([
+  { 'Employee ID': 'PC201', 'Full name': 'Import One', 'Work email': 'import.one@perpetualinv.com', 'Joining date': '2026-11-02', 'Monthly salary': 40000, Role: 'Employee', Active: 'Yes' },
+  { 'Employee ID': 'PC202', 'Full name': 'Import Two', 'Work email': 'import.two@perpetualinv.com', 'Joining date': '01-12-2026', 'Monthly salary': '52,000', PAN: 'abcde1234f' },
+  { 'Employee ID': 'PC203', 'Full name': '', 'Work email': 'bad-email', 'Joining date': '', 'Monthly salary': '' },
+]), 'Fill this in'); return wb; })(), `${OUT}/employees.xlsx`);
 const problems = [];
 
 async function run(width, height, label, dark = false) {
@@ -45,12 +53,33 @@ async function run(width, height, label, dark = false) {
   await page.getByRole('tab', { name: 'First time' }).click();
   await shot('02-login-first-time');
   await page.getByRole('tab', { name: 'Forgot password' }).click();
+  await page.fill('#email', 'arjun@perpetualcapital.in');
+  await page.getByRole('button', { name: /Send reset code/ }).click();
+  await page.getByRole('heading', { name: 'Check your email' }).waitFor();
+  await shot('02b-reset-code');
+  await page.fill('#reset-code', '123456');
+  await page.getByRole('button', { name: 'Verify code' }).click();
+  await page.getByRole('heading', { name: 'Set a new password' }).waitFor();
+  await page.fill('#new-password', 'NewPass#2026'); await page.fill('#new-password2', 'NewPass#2026');
+  await page.getByRole('button', { name: 'Change password' }).click();
+  await page.getByRole('heading', { name: 'Password changed' }).waitFor();
+  await shot('02c-reset-done');
+  await page.getByRole('button', { name: 'Go to sign in' }).click();
+  await page.waitForSelector('text=Demo mode');
   await page.getByRole('button', { name: 'Employee' }).click();
   await page.getByRole('button', { name: 'Punch in' }).waitFor();
   await shot('03-home');
 
   // Punch in
   await page.getByRole('button', { name: /Punch in/ }).click();
+  const late = await page.getByRole('heading', { name: 'You’re late today' }).waitFor({ timeout: 15000 }).then(() => true, () => false);
+  if (late) {
+    await page.getByRole('button', { name: 'Punch in with reason' }).click();
+    await page.waitForSelector('text=Write a short reason');
+    await page.fill('#late-reason', 'Train delayed at Dadar');
+    await shot('04a-late-reason');
+    await page.getByRole('button', { name: 'Punch in with reason' }).click();
+  }
   await page.waitForSelector('text=/Punched in at/');
   await shot('04-home-punched-in');
 
@@ -59,7 +88,7 @@ async function run(width, height, label, dark = false) {
   await page.waitForSelector('role=dialog');
   await shot('06-attendance-day');
   await page.keyboard.press('Escape');
-  const xl = await download(page.getByRole('button', { name: 'Excel' }), 'attendance excel');
+  const xl = await download(page.getByRole('button', { name: 'PDF' }), 'attendance pdf');
 
   await go('/leave', '07-leave');
   await page.getByRole('button', { name: 'Apply for leave' }).first().click();
@@ -75,6 +104,7 @@ async function run(width, height, label, dark = false) {
   await page.fill('#reason', 'Playwright test');
   await page.getByRole('button', { name: 'Send to HR' }).click();
   await page.waitForSelector('text=Leave request sent to HR');
+  await download(page.getByRole('button', { name: 'Leave tracker' }), 'leave tracker pdf');
   await page.getByRole('tab', { name: 'Tracker' }).click();
   await shot('09-leave-tracker');
 
@@ -103,6 +133,12 @@ async function run(width, height, label, dark = false) {
   await page.locator('button[form=emp-form]').click();
   await page.waitForSelector('text=Employee added');
   await download(page.getByRole('button', { name: 'Excel' }), 'employees excel');
+  await page.getByRole('button', { name: 'Import' }).click();
+  await page.setInputFiles('input[type=file][accept=".xlsx,.xls,.csv"]', `${OUT}/employees.xlsx`);
+  await page.waitForSelector('text=2 ready');
+  await shot('15b-hr-employee-import');
+  await page.getByRole('button', { name: 'Import 2 employees' }).click();
+  await page.waitForSelector('text=Imported 2 employees');
 
   await go('/hr/attendance', '16-hr-team-attendance');
   await page.locator('td button[aria-label*="Present"]').first().click();
@@ -115,10 +151,16 @@ async function run(width, height, label, dark = false) {
   await page.getByRole('button', { name: 'Save correction' }).click();
   await page.waitForSelector('text=Attendance corrected');
   await download(page.getByRole('button', { name: 'Excel' }), 'team excel');
+  await download(page.getByRole('button', { name: 'PDF' }), 'team pdf');
 
   await go('/hr/leave', '18-hr-leave');
   await page.getByRole('button', { name: 'Approve' }).first().click();
   await page.waitForSelector('text=Leave approved');
+  await page.getByRole('tab', { name: /Late arrivals/ }).click();
+  await page.waitForSelector('text=late this month');
+  await shot('18b-hr-late');
+  await page.getByRole('button', { name: 'Present' }).first().click();
+  await page.waitForSelector('text=Marked present');
   await page.getByRole('tab', { name: 'Balances' }).click();
   await shot('19-hr-leave-balances');
 
@@ -131,6 +173,21 @@ async function run(width, height, label, dark = false) {
   await shot('21-hr-payroll-preview');
   await page.keyboard.press('Escape');
   await download(page.getByRole('button', { name: /Excel for bank/ }), 'payroll excel');
+  await page.getByRole('button', { name: 'Generate all payslips' }).click();
+  await page.waitForSelector('text=/Payslips generated for/');
+  await download(page.getByRole('button', { name: /Download all \(PDF\)/ }), 'all payslips pdf');
+
+  await go('/hr/documents', '21b-hr-documents');
+  await page.getByRole('button', { name: 'Promotion Letter' }).click();
+  await page.selectOption('#doc-emp', { label: 'Arjun Mehta (PC002)' });
+  await page.fill('#new_designation', 'Senior Research Analyst');
+  await page.fill('#effective_date', '2027-01-01');
+  await page.getByRole('button', { name: 'Preview' }).click();
+  await page.waitForSelector('iframe[title="Document preview"]');
+  await shot('21c-hr-document-preview');
+  await download(page.getByRole('button', { name: /Save & download/ }).last(), 'letter pdf');
+  await page.getByRole('tab', { name: /Issued/ }).click();
+  await page.waitForSelector('text=Promotion Letter — Letter of promotion');
 
   await go('/hr/settings', '22-hr-settings');
   await page.getByRole('button', { name: 'Save settings' }).click();
@@ -141,6 +198,11 @@ async function run(width, height, label, dark = false) {
   await page.waitForSelector('text=Location filled in');
   await shot('23-hr-office-form');
   await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Upload calendar' }).click();
+  await page.setInputFiles('input[type=file][accept=".xlsx,.xls,.csv"]', `${OUT}/holidays.xlsx`);
+  await page.waitForSelector('text=2 ready');
+  await page.getByRole('button', { name: 'Import 2 holidays' }).click();
+  await page.waitForSelector('text=Imported 2 holidays');
 
   // In-app navigation (no reload): every menu item must show its page on the first click
   if (width >= 1024) {

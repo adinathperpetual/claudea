@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
-import { Plus, Plane, X } from 'lucide-react';
+import { Plus, Plane, X, Download } from 'lucide-react';
+import { saveBytes } from '../components/download.js';
+import { useBrand } from '../components/Brand.jsx';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useApp } from '../components/AppContext.jsx';
 import { useAsync } from '../components/hooks.js';
@@ -28,6 +30,7 @@ export function LeaveRow({ l, action }) {
 export default function Leave() {
   const { me, settings, holidays, refreshPending } = useApp();
   const toast = useToast();
+  const brand = useBrand();
   const [tab, setTab] = useState('requests');
   const [open, setOpen] = useState(false);
   const leaves = useAsync(() => api.listLeaves({ employeeId: me.id }), [me.id]);
@@ -40,11 +43,17 @@ export default function Leave() {
     catch (e) { toast.error('Couldn’t cancel', { detail: friendlyError(e) }); }
   };
 
+  const downloadTracker = async () => {
+    const { leavePdf } = await import('../lib/reportPdf.js');
+    saveBytes(await leavePdf({ employee: me, summary: bal.data, ledger, leaves: leaves.data, brand, company: settings.company_name, settings }), `Leave-tracker-${me.emp_code}.pdf`);
+    toast.success('Leave tracker downloaded', { detail: 'Balance, monthly ledger and requests (PDF)' });
+  };
+
   const b = bal.data;
   return (
     <div>
       <PageHeader title="Leave" subtitle={`You earn ${settings.leave_per_month} paid leave days every month.`}
-        actions={<button className="btn-primary" onClick={() => setOpen(true)}><Plus className="w-4 h-4" />Apply for leave</button>} />
+        actions={<><button className="btn-outline" onClick={downloadTracker} disabled={!bal.data || !ledger}><Download className="w-4 h-4" />Leave tracker</button><button className="btn-primary" onClick={() => setOpen(true)}><Plus className="w-4 h-4" />Apply for leave</button></>} />
       <ErrorNote error={leaves.error || bal.error} onRetry={reload} />
 
       <section className="card p-5 sm:p-7 mb-5">

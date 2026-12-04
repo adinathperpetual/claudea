@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
-import { MapPin, Plus, Trash2, Crosshair, ExternalLink, CalendarPlus, Building2, ImageUp, RotateCcw } from 'lucide-react';
+import { MapPin, Plus, Trash2, Crosshair, ExternalLink, CalendarPlus, Building2, ImageUp, RotateCcw, FileSpreadsheet } from 'lucide-react';
+import ImportDialog from '../../components/ImportDialog.jsx';
 import { DefaultMark } from '../../components/Logo.jsx';
 import { fileToLogo, splitName, DEFAULT_APP_NAME } from '../../components/Brand.jsx';
 import { useApp } from '../../components/AppContext.jsx';
@@ -10,6 +11,7 @@ import Modal from '../../components/Modal.jsx';
 import { api, friendlyError } from '../../data/api.js';
 import { DAY_SHORT, fmtDate, dayName, todayIST } from '../../lib/dates.js';
 import { isEmail } from '../../lib/validate.js';
+import * as importers from '../../lib/importers.js';
 
 const mapsUrl = (o) => `https://www.google.com/maps?q=${o.lat},${o.lng}`;
 
@@ -71,6 +73,7 @@ export default function Settings() {
   const [busy, setBusy] = useState(false);
   const [office, setOffice] = useState(null);
   const [hol, setHol] = useState({ date: '', name: '' });
+  const [holImport, setHolImport] = useState(false);
   const offices = useAsync(() => api.listOffices(), []);
   const holidays = useAsync(() => api.listHolidays(), []);
   const set = (k) => (e) => setS((x) => ({ ...x, [k]: e?.target ? e.target.value : e }));
@@ -85,11 +88,14 @@ export default function Settings() {
     if (!(Number(s.leave_per_month) >= 0 && Number(s.leave_per_month) <= 5)) v.leave_per_month = 'Use a number from 0 to 5.';
     if (!(Number(s.half_day_hours) > 0 && Number(s.half_day_hours) < Number(s.full_day_hours))) v.half_day_hours = 'Half-day hours must be above 0 and less than full-day hours.';
     if (!(Number(s.full_day_hours) > 0 && Number(s.full_day_hours) <= 16)) v.full_day_hours = 'Use a number from 1 to 16.';
+    if (!/^\d{2}:\d{2}/.test(s.office_start || '') || !/^\d{2}:\d{2}/.test(s.office_end || '') || s.office_end <= s.office_start) v.office_end = 'Office closing time must be after opening time.';
+    if (!(Number(s.late_buffer_minutes) >= 0 && Number(s.late_buffer_minutes) <= 240)) v.late_buffer_minutes = 'Use 0 to 240 minutes.';
+    if (!(Number(s.late_marks_allowed) >= 0 && Number(s.late_marks_allowed) <= 31)) v.late_marks_allowed = 'Use 0 to 31.';
     if (!s.go_live_date) v.go_live_date = 'Pick the date you started using Perpetual Capital HRMS.';
     setErr(v); if (Object.keys(v).length) { toast.error('Please fix the highlighted fields'); return; }
     setBusy(true);
     try {
-      await api.saveSettings({ app_name: s.app_name.trim(), logo_data: s.logo_data || '', company_name: s.company_name.trim(), company_address: s.company_address || '', hr_email: s.hr_email || '', leave_per_month: Number(s.leave_per_month), go_live_date: s.go_live_date, half_day_hours: Number(s.half_day_hours), full_day_hours: Number(s.full_day_hours), week_offs: s.week_offs });
+      await api.saveSettings({ app_name: s.app_name.trim(), logo_data: s.logo_data || '', company_name: s.company_name.trim(), company_address: s.company_address || '', hr_email: s.hr_email || '', leave_per_month: Number(s.leave_per_month), go_live_date: s.go_live_date, half_day_hours: Number(s.half_day_hours), full_day_hours: Number(s.full_day_hours), week_offs: s.week_offs, office_start: s.office_start.slice(0, 5), office_end: s.office_end.slice(0, 5), late_buffer_minutes: Number(s.late_buffer_minutes), late_marks_allowed: Number(s.late_marks_allowed) });
       await reloadBase(); toast.success('Settings saved');
     } catch (x) { toast.error('Couldn’t save settings', { detail: friendlyError(x) }); } finally { setBusy(false); }
   };
@@ -151,6 +157,12 @@ export default function Settings() {
               <TextInput label="Half-day below (hours)" name="half_day_hours" type="number" step="0.25" value={s.half_day_hours} onChange={set('half_day_hours')} error={err.half_day_hours} hint="Fewer hours than this = half day." />
               <TextInput label="Full day (hours)" name="full_day_hours" type="number" step="0.25" value={s.full_day_hours} onChange={set('full_day_hours')} error={err.full_day_hours} hint="Fills the punch dial." />
             </div>
+            <div className="grid sm:grid-cols-2 gap-4 mt-4">
+              <TextInput label="Office opens" name="office_start" type="time" value={(s.office_start || '10:00').slice(0, 5)} onChange={set('office_start')} hint="Punching in after this is a late mark." />
+              <TextInput label="Office closes" name="office_end" type="time" value={(s.office_end || '19:00').slice(0, 5)} onChange={set('office_end')} error={err.office_end} hint="Used for days before tracking started." />
+              <TextInput label="Late buffer (minutes)" name="late_buffer_minutes" type="number" value={s.late_buffer_minutes ?? 60} onChange={set('late_buffer_minutes')} error={err.late_buffer_minutes} hint="Later than this always needs a reason." />
+              <TextInput label="Late marks allowed a month" name="late_marks_allowed" type="number" value={s.late_marks_allowed ?? 3} onChange={set('late_marks_allowed')} error={err.late_marks_allowed} hint="After these, a reason and HR approval are needed." />
+            </div>
             <Field label="Weekly offs" className="mt-4">
               <div className="flex flex-wrap gap-1.5">
                 {DAY_SHORT.map((d, i) => (
@@ -183,7 +195,7 @@ export default function Settings() {
         </section>
 
         <section className="card overflow-hidden self-start">
-          <h2 className="section-title px-5 pt-5 pb-3">Holidays</h2>
+          <div className="flex items-center justify-between px-5 pt-5 pb-3"><h2 className="section-title">Holidays</h2><button className="btn-outline !min-h-[40px] text-sm" onClick={() => setHolImport(true)}><FileSpreadsheet className="w-4 h-4" />Upload calendar</button></div>
           <form onSubmit={addHoliday} className="px-5 pb-4 grid grid-cols-[1fr_auto] sm:grid-cols-[150px_1fr_auto] gap-2 items-end">
             <TextInput label="Date" name="hol-date" type="date" value={hol.date} onChange={(e) => setHol((h) => ({ ...h, date: e.target.value }))} className="col-span-2 sm:col-span-1" />
             <TextInput label="Name" name="hol-name" value={hol.name} onChange={(e) => setHol((h) => ({ ...h, name: e.target.value }))} placeholder="e.g. Diwali" />
@@ -202,6 +214,11 @@ export default function Settings() {
           )}
         </section>
       </div>
+      <ImportDialog open={holImport} onClose={() => setHolImport(false)} title="Upload holiday calendar" subtitle="Add a whole year of holidays from an Excel file." noun="holiday"
+        templateName="Holiday-calendar-template.xlsx" makeTemplate={async () => (await import('../../lib/importers.js')).holidayTemplate(new Date().getFullYear() + (new Date().getMonth() >= 10 ? 1 : 0))}
+        parse={(rows) => importers.parseHolidays(rows)}
+        columns={[{ label: 'Date', get: (d) => d.date && fmtDate(d.date) }, { label: 'Holiday', get: (d) => d.name }]}
+        importRows={async (list) => { await api.saveHolidays(list); holidays.reload(); reloadBase(); return list.length; }} />
       {office && <OfficeForm office={office} onClose={() => setOffice(null)} onSaved={() => { offices.reload(); reloadBase(); }} />}
     </div>
   );
