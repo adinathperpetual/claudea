@@ -18,6 +18,14 @@ export function BrandProvider({ children }) {
   const reload = useCallback(() => api.getBranding().then(setBrand).catch(() => {}), [setBrand]);
   useEffect(() => { reload(); }, [reload]);
   useEffect(() => { document.title = brand.name; }, [brand.name]);
+  // Browser-tab and home-screen icons follow the uploaded logo (default icons when there is none).
+  useEffect(() => {
+    for (const link of document.querySelectorAll('link[rel~="icon"], link[rel="apple-touch-icon"]')) {
+      if (!link.dataset.defaultHref) link.dataset.defaultHref = link.getAttribute('href');
+      if (brand.logo) { link.setAttribute('href', brand.logo); link.removeAttribute('type'); link.removeAttribute('sizes'); }
+      else link.setAttribute('href', link.dataset.defaultHref);
+    }
+  }, [brand.logo]);
   const value = useMemo(() => ({ ...brand, setBrand, reload }), [brand, setBrand, reload]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
