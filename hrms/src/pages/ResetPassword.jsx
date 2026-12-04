@@ -3,32 +3,29 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { KeyRound, MailCheck, CheckCircle2, ArrowLeft, ShieldCheck } from 'lucide-react';
 import Logo from '../components/Logo.jsx';
 import { TextInput } from '../components/ui.jsx';
-import { api, friendlyError, IS_DEMO } from '../data/api.js';
+import { api, friendlyError } from '../data/api.js';
 import { useBrand } from '../components/Brand.jsx';
 import { isEmail } from '../lib/validate.js';
 
-const STEPS = ['email', 'code', 'new', 'done'];
+const STEPS = ['email', 'sent', 'new', 'done'];
 
 /**
  * Full-screen password reset:
- *   email → code (6-digit code from the email, or open the email's link) → new password → done → sign in.
+ *   email → "check your email" (a reset link is sent) → new password → done → sign in.
  * Opening the link in the email skips straight to "new".
  */
 export default function ResetPassword({ initial, onExit }) {
   const brand = useBrand();
   const [step, setStep] = useState(initial?.step || 'email');
   const [email, setEmail] = useState(initial?.email || '');
-  const [code, setCode] = useState('');
   const [pw, setPw] = useState('');
   const [pw2, setPw2] = useState('');
   const [err, setErr] = useState(initial?.error || '');
-  const [info, setInfo] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const run = async (fn) => { setBusy(true); setErr(''); setInfo(''); try { await fn(); } catch (x) { setErr(friendlyError(x)); } finally { setBusy(false); } };
+  const run = async (fn) => { setBusy(true); setErr(''); try { await fn(); } catch (x) { setErr(friendlyError(x)); } finally { setBusy(false); } };
 
-  const sendCode = (e) => { e?.preventDefault(); if (!isEmail(email)) return setErr('Enter your work email, e.g. name@perpetualinv.com'); run(async () => { await api.sendReset(email); setStep('code'); setInfo(`We sent a code to ${email}.`); }); };
-  const verify = (e) => { e.preventDefault(); const c = code.replace(/\s/g, ''); if (!/^\d{6,10}$/.test(c)) return setErr('Enter the code from the email — it’s 6 digits.'); run(async () => { await api.verifyRecovery(email, c); setStep('new'); }); };
+  const sendCode = (e) => { e?.preventDefault(); if (!isEmail(email)) return setErr('Enter your work email, e.g. name@perpetualinv.com'); run(async () => { await api.sendReset(email); setStep('sent'); }); };
   const save = (e) => {
     e.preventDefault();
     if (pw.length < 8) return setErr('Use at least 8 characters.');
@@ -38,12 +35,12 @@ export default function ResetPassword({ initial, onExit }) {
 
   const idx = STEPS.indexOf(step);
   const titles = {
-    email: ['Reset your password', 'Enter your work email. We’ll send you a code and a link to reset your password.'],
-    code: ['Check your email', 'Enter the code from the email, or open the link in it on this device.'],
+    email: ['Reset your password', 'Enter your work email. We’ll send you a link to reset your password.'],
+    sent: ['Check your email', 'If this email is registered with us, we’ve sent a password reset link to it. Open the link to set a new password. It expires in 1 hour.'],
     new: ['Set a new password', 'Choose a password you haven’t used before. At least 8 characters.'],
     done: ['Password changed', 'Your new password is ready. Sign in with it to continue.'],
   };
-  const Icon = { email: KeyRound, code: MailCheck, new: ShieldCheck, done: CheckCircle2 }[step];
+  const Icon = { email: KeyRound, sent: MailCheck, new: ShieldCheck, done: CheckCircle2 }[step];
 
   return (
     <div className="min-h-[100dvh] bg-navy flex flex-col items-center px-4 py-8 safe-top safe-bottom">
@@ -62,17 +59,16 @@ export default function ResetPassword({ initial, onExit }) {
             {step === 'email' && (
               <form onSubmit={sendCode} noValidate className="space-y-4">
                 <TextInput label="Work email" name="reset-email" type="email" inputMode="email" autoComplete="email" autoCapitalize="none" value={email} onChange={(e) => setEmail(e.target.value)} />
-                <button className="btn-primary w-full !min-h-[48px]" disabled={busy}>{busy ? 'Sending…' : 'Send reset code'}</button>
+                <button className="btn-primary w-full !min-h-[48px]" disabled={busy}>{busy ? 'Sending…' : 'Send reset link'}</button>
               </form>
             )}
-            {step === 'code' && (
-              <form onSubmit={verify} noValidate className="space-y-4">
-                <TextInput label="Code from the email" name="reset-code" inputMode="numeric" autoComplete="one-time-code" maxLength={10} value={code}
-                  onChange={(e) => setCode(e.target.value.replace(/[^\d]/g, ''))} className="[&_input]:tracking-[0.4em] [&_input]:text-center [&_input]:text-xl [&_input]:font-semibold" placeholder="••••••" />
-                <button className="btn-primary w-full !min-h-[48px]" disabled={busy}>{busy ? 'Checking…' : 'Verify code'}</button>
-                <button type="button" className="btn-ghost w-full text-[15px]" disabled={busy} onClick={() => sendCode()}>Send a new code</button>
-                {IS_DEMO && <p className="hint text-center">Demo mode: any 6 digits work.</p>}
-              </form>
+            {step === 'sent' && (
+              <div className="space-y-3">
+                <div className="rounded-xl bg-surface-2 px-4 py-3 text-[15px] break-all"><span className="text-muted">Sent to </span><b>{email}</b></div>
+                <p className="text-[14px] text-muted">Didn’t get it? Check your spam or junk folder, or send it again.</p>
+                <button type="button" className="btn-outline w-full" disabled={busy} onClick={() => sendCode()}>{busy ? 'Sending…' : 'Resend link'}</button>
+                <button type="button" className="btn-primary w-full !min-h-[48px]" onClick={onExit}>Back to sign in</button>
+              </div>
             )}
             {step === 'new' && (
               <form onSubmit={save} noValidate className="space-y-4">
@@ -87,9 +83,8 @@ export default function ResetPassword({ initial, onExit }) {
           </motion.div>
         </AnimatePresence>
 
-        {info && <p className="mt-4 text-[14px] text-present" role="status">{info}</p>}
         {err && <p className="mt-4 rounded-xl bg-absent/[0.07] border border-absent/20 text-[14px] px-3.5 py-2.5" role="alert">{err}</p>}
-        {step !== 'done' && (
+        {!['done', 'sent'].includes(step) && (
           <button className="mt-5 inline-flex items-center gap-1.5 text-[14px] text-muted hover:text-ink min-h-[44px]" onClick={onExit}><ArrowLeft className="w-4 h-4" />Back to sign in</button>
         )}
       </div>

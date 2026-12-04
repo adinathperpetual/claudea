@@ -65,15 +65,15 @@ Only emails in the employee list can create a login. That includes this first HR
    - the **anon public** key;
    - the **service_role** key. Keep the service_role key secret: it can read everything.
 
-### Step 3b — Password reset email (code + link)
+### Step 3b — Password reset email
 
-So that "Forgot password" sends a 6-digit code and a link that opens the app's own reset screen:
+So that "Forgot password" sends a link that opens the app's own reset screen:
 
 1. In Supabase, open **Authentication → Emails → Reset Password**.
 2. Set **Subject** to `Reset your Perpetual Capital HRMS password`.
 3. Replace the message body with the contents of [`supabase/email-templates/reset-password.html`](supabase/email-templates/reset-password.html), and click **Save**.
 
-Employees can then reset their password in four steps: enter email → enter the code (or tap the link) → choose a new password → back to sign in.
+Employees then reset their password like this: enter email → open the link in the email → choose a new password → back to sign in.
 
 ### Step 4 — Add the GitHub secrets
 
