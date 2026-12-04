@@ -7,22 +7,21 @@ HR management web app for Perpetual Capital (India): GPS punch-in attendance, le
 
 | | |
 |---|---|
-| Live app | https://adinathperpetual.github.io/claudea/hrms/ |
-| Repository | github.com/adinathperpetual/claudea — app in `hrms/`, workflows in `.github/workflows/` |
-| Branches | `main` deploys the site. Work branch: `claude/sleepy-wozniak-rmnanc` (same as `main`). Repo default branch is still `claude/contract-note-extractor-38t401` (should be switched to `main`). |
+| Live app | https://adinathperpetual.github.io/perpetual-hrms/ |
+| Repository | github.com/adinathperpetual/perpetual-hrms (app at the repository root). History came from the `hrms/` folder of adinathperpetual/claudea, which still holds an older copy. |
+| Branches | `main` is the default branch and deploys the site. |
 | Database | Supabase project "Perpetual HRMS", ref `luryogipuwmcyfdxaajt`, region ap-southeast-2 (Sydney), Postgres 17 |
 | First HR user | PC001, Adinath Chavhan (role `hr`). Joining date and salary are placeholders to correct in the app. |
-| Repo root also has | an unrelated "Contract Note Extractor" (`index.html`, `docs/`, `desktop/`). It is kept at the root of the Pages site. |
 
 ## Tech stack
 React 19 + Vite 6, Tailwind 3, Framer Motion, Recharts, lucide-react, HashRouter with `base: './'`. Supabase (Postgres + Auth + RLS). pdf-lib for PDFs. SheetJS `xlsx` 0.18.5 for Excel. nodemailer (Microsoft 365 SMTP) in the monthly job. Fonts: Manrope (headings, numbers) and Inter (body), bundled with @fontsource.
 
 ## Configuration
-- `hrms/.env` (committed): `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. The publishable key is public by design. `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` override it if set. If both are empty, the app runs in **demo mode** with sample data.
+- `.env` (committed): `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. The publishable key is public by design. `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` override it if set. If both are empty, the app runs in **demo mode** with sample data.
 - GitHub secrets needed by the payslip job (not yet added): `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SMTP_USER`, `SMTP_PASS`. Optional variable `MAIL_FROM`.
 - Claude Code: `.mcp.json` (Supabase MCP server), `.claude/skills/` (Supabase agent skills), `.claude/settings.json` (humanizer plugin).
 
-## Folder map (`hrms/`)
+## Folder map (repository root)
 - `src/lib/` — pure logic shared by the app and the Node job. **Keep JS and SQL rules in step.**
   - `attendance.js`: daily status engine, `summarize`, `trackingFrom`, `STATUS`, `DEFAULT_SETTINGS`
   - `late.js`: late-mark rules (mirror `punch()` in SQL)
@@ -80,20 +79,20 @@ React 19 + Vite 6, Tailwind 3, Framer Motion, Recharts, lucide-react, HashRouter
   - Documents (Performance Report, Promotion, Increment, Bonus/Incentive, Warning, Closure)
   - Settings (Branding with logo, name and favicon; company; policy; office hours and late rules; offices; holidays with Excel upload)
 - **Login:** Sign in, First time (sign-up for registered emails), Forgot password. Forgot password shows "Check your email" (a link only, no code). The link opens the "Set a new password" screen, then "Password changed", then Back to sign in.
-- **Monthly job:** `.github/workflows/hrms-payslips.yml` runs on the 5th at 09:00 IST (cron `30 3 5 * *`). Manual options: month, employee ID, resend, dry run (PDFs uploaded as an artifact). 2.5 s between emails; anyone already emailed is skipped.
-- **Deploy:** `.github/workflows/hrms-deploy.yml` runs on push to `main`. It builds `hrms/` and publishes at `/hrms/`. Pages source is GitHub Actions, and the `github-pages` environment allows `main`.
+- **Monthly job:** `.github/workflows/payslips.yml` runs on the 5th at 09:00 IST (cron `30 3 5 * *`). Manual options: month, employee ID, resend, dry run (PDFs uploaded as an artifact). 2.5 s between emails; anyone already emailed is skipped.
+- **Deploy:** `.github/workflows/deploy.yml` runs on push to `main`: builds and publishes `dist/` to GitHub Pages (Pages source: GitHub Actions).
 
 ## Still to do (owner actions)
-1. Supabase → Authentication → URL Configuration: Site URL and Redirect URL = `https://adinathperpetual.github.io/claudea/hrms/`. It is still the default `localhost:3000`, so emailed links go to localhost.
+1. Supabase → Authentication → URL Configuration: Site URL and Redirect URL = `https://adinathperpetual.github.io/perpetual-hrms/`. It is still the default `localhost:3000`, so emailed links go to localhost.
 2. Supabase → Authentication → Emails → Reset Password: paste `supabase/email-templates/reset-password.html` (subject "Reset your Perpetual Capital HRMS password").
 3. Add the GitHub secrets for the payslip job. Enable Authenticated SMTP for the sending mailbox in Microsoft 365. Test with a dry run.
-4. Make `main` the repository's default branch.
+4. In this repository: Settings → Pages → Source = GitHub Actions; add the secrets above.
 5. In the app: add office locations, holidays, company address and HR email; correct PC001's details; add employees (Employees → Import).
 
 ## How to work on it
 ```bash
-cd hrms && npm install
-npm run dev            # uses hrms/.env (live). For demo mode, blank the NEXT_PUBLIC_* values in .env.local
+npm install
+npm run dev            # uses .env (live). For demo mode, blank the NEXT_PUBLIC_* values in .env.local
 npm run build
 npm run test:calc      # pay, leave and late worked examples
 npm run test:sql       # schema + RLS on local Postgres (run as the postgres user)

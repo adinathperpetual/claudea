@@ -1,0 +1,5 @@
+node_modules/
+dist/
+payslips-out/
+ui-check-out/
+.env.local
