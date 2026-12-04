@@ -102,7 +102,8 @@ async function makeMailer() {
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
-function emailBody(slip, settings) {
+function emailBody(slip, settings, app) {
+  const [appMain, appLast] = app.split(/\s+/).length > 1 ? [app.split(/\s+/).slice(0, -1).join(' '), app.split(/\s+/).at(-1)] : [app, ''];
   const first = slip.employee.full_name.split(' ')[0];
   const month = monthLabel(slip.month);
   const company = settings.company_name || 'Perpetual Capital';
@@ -113,17 +114,17 @@ Please find attached your salary slip for ${month}.
 Net pay: ${inr(slip.net_pay, { symbol: 'Rs. ' })} (${amountInWords(slip.net_pay)})
 Days paid: ${slip.paid_days} of ${slip.days_in_month}
 
-You can also download it any time from Perpetual Capital HRMS → Payslips.
+You can also download it any time from ${app} → Payslips.
 If anything looks wrong, just reply to this email.
 
 Warm regards,
 HR Team, ${company}
 —
-Sent by Perpetual Capital HRMS`;
+Sent by ${app}`;
   const html = `<!doctype html><html><body style="margin:0;background:#F3F5F9;font-family:Segoe UI,Arial,sans-serif;color:#121A2B">
 <table width="100%" cellpadding="0" cellspacing="0" style="background:#F3F5F9;padding:24px 12px"><tr><td align="center">
 <table width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#fff;border-radius:16px;overflow:hidden;border:1px solid #E3E7EE">
-<tr><td style="background:#15233F;padding:20px 28px;color:#fff;font-size:17px"><b>Perpetual Capital</b> <span style="color:#AFC3F5">HRMS</span></td></tr>
+<tr><td style="background:#15233F;padding:20px 28px;color:#fff;font-size:17px"><b>${esc(appMain)}</b> <span style="color:#AFC3F5">${esc(appLast)}</span></td></tr>
 <tr><td style="padding:28px">
 <p style="margin:0 0 14px;font-size:15px">Dear ${esc(first)},</p>
 <p style="margin:0 0 20px;font-size:15px;line-height:1.5">Please find attached your salary slip for <b>${esc(month)}</b>.</p>
@@ -132,10 +133,10 @@ Sent by Perpetual Capital HRMS`;
 <div style="font-size:26px;font-weight:700;color:#14724D;margin-top:2px">${esc(inr(slip.net_pay))}</div>
 <div style="font-size:13px;color:#5B6475;margin-top:4px">${slip.paid_days} of ${slip.days_in_month} days paid</div>
 </td></tr></table>
-<p style="margin:20px 0 0;font-size:14px;color:#5B6475;line-height:1.5">You can also download it any time from Perpetual Capital HRMS → Payslips. If anything looks wrong, just reply to this email.</p>
+<p style="margin:20px 0 0;font-size:14px;color:#5B6475;line-height:1.5">You can also download it any time from ${esc(app)} → Payslips. If anything looks wrong, just reply to this email.</p>
 <p style="margin:24px 0 0;font-size:15px">Warm regards,<br>HR Team, ${esc(company)}</p>
 </td></tr>
-<tr><td style="padding:14px 28px;border-top:1px solid #E3E7EE;font-size:12px;color:#8B93A1">Sent by Perpetual Capital HRMS · This is an automated email with your confidential salary details.</td></tr>
+<tr><td style="padding:14px 28px;border-top:1px solid #E3E7EE;font-size:12px;color:#8B93A1">Sent by ${esc(app)} · This is an automated email with your confidential salary details.</td></tr>
 </table></td></tr></table></body></html>`;
   return { text, html };
 }
@@ -149,6 +150,8 @@ log(`Mode: ${DRY ? 'DRY RUN (PDFs only, nothing saved or emailed)' : 'LIVE'} · 
 
 const db = live ? await loadFromSupabase() : await loadDemo();
 const settings = { ...DEFAULT_SETTINGS, ...db.settings };
+const APP = (settings.app_name || PRODUCT_NAME).trim();
+const BRAND = { name: APP, logo: settings.logo_data || '' };
 const today = todayIST();
 let people = db.employees.filter((e) => e.active && e.joining_date <= monthEnd(MONTH));
 if (ONLY) {
@@ -174,7 +177,7 @@ for (const emp of people) {
   try {
     const adjustment = db.adjustments.find((a) => a.employee_id === emp.id && String(a.month).slice(0, 7) === MONTH);
     const slip = buildPayslip({ employee: emp, ym: MONTH, attendance: db.attendance, leaves: db.leaves, holidays: db.holidays, settings, adjustment, today });
-    const pdf = await payslipPdf(slip);
+    const pdf = await payslipPdf(slip, BRAND);
     const file = payslipFileName(slip);
     if (DRY) {
       await writeFile(path.join(OUT, file), pdf);
@@ -185,13 +188,13 @@ for (const emp of people) {
     const id = await db.save(slip, emp);
     if (!emp.email) throw new Error('no email address on file');
     if (sentCount > 0) await sleep(GAP_MS);
-    const { text, html } = emailBody(slip, settings);
+    const { text, html } = emailBody(slip, settings, APP);
     try {
       await mailer.sendMail({
-        from: { name: PRODUCT_NAME, address: from },
+        from: { name: APP, address: from },
         to: { name: emp.full_name, address: emp.email },
         replyTo: settings.hr_email || undefined,
-        subject: `${PRODUCT_NAME} — Salary slip for ${monthLabel(MONTH)}`,
+        subject: `${APP} — Salary slip for ${monthLabel(MONTH)}`,
         text, html,
         attachments: [{ filename: file, content: Buffer.from(pdf), contentType: 'application/pdf' }],
       });
@@ -214,7 +217,7 @@ const count = (s) => results.filter((r) => r.status === s).length;
 const total = results.filter((r) => r.slip).reduce((a, r) => a + r.slip.net_pay, 0);
 log(`\nDone. ${DRY ? `${count('written')} PDFs written` : `${count('emailed')} emailed`}, ${count('skipped')} skipped, ${count('failed')} failed. Total net pay ${inr(total, { symbol: 'Rs. ' })}.`);
 await summary([
-  `### ${PRODUCT_NAME} — salary slips for ${monthLabel(MONTH)}${DRY ? ' (dry run)' : ''}`,
+  `### ${APP} — salary slips for ${monthLabel(MONTH)}${DRY ? ' (dry run)' : ''}`,
   '', '| Employee | Days paid | Net pay | Result |', '|---|---:|---:|---|',
   ...results.map((r) => `| ${r.emp.emp_code} ${r.emp.full_name} | ${r.slip ? `${r.slip.paid_days}/${r.slip.days_in_month}` : ''} | ${r.slip ? inr(r.slip.net_pay, { symbol: 'Rs. ' }) : ''} | ${r.status}${r.error ? `: ${r.error}` : ''} |`),
   '', `**Total:** ${inr(total, { symbol: 'Rs. ' })}`,

@@ -1,7 +1,7 @@
 import { NavLink, useOutlet, useLocation } from 'react-router-dom';
-import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
+import { motion, useReducedMotion } from 'framer-motion';
 import { Home, CalendarDays, Plane, Wallet, UserRound, Sun, Users, Grid3x3, CheckSquare, Banknote, Settings, Briefcase, LogOut } from 'lucide-react';
-import Logo, { LogoMark } from './Logo.jsx';
+import Logo from './Logo.jsx';
 import { Avatar } from './ui.jsx';
 import { useApp } from './AppContext.jsx';
 import { IS_DEMO } from '../data/api.js';
@@ -43,8 +43,8 @@ function Sidebar({ me, pending, onSignOut }) {
   const isHr = me?.role === 'hr';
   return (
     <aside className="hidden lg:flex fixed inset-y-0 left-0 w-[264px] flex-col bg-navy text-white z-30">
-      <div className="px-5 pt-6 pb-5"><Logo light size={36} /></div>
-      <nav className="flex-1 overflow-y-auto px-3 pb-4" aria-label="Main">
+      <NavLink to="/" className="block px-5 pt-6 pb-5 rounded-xl" aria-label="Home" title="Go to Home"><Logo light size={36} /></NavLink>
+      <nav className="flex-1 overflow-y-auto px-3 pb-4 sidebar-scroll" aria-label="Main">
         <div className="space-y-0.5">{ME_NAV.map((n) => <SideLink key={n.to} item={n} />)}</div>
         {isHr && (
           <>
@@ -58,7 +58,7 @@ function Sidebar({ me, pending, onSignOut }) {
           <Avatar name={me?.full_name} size={36} />
           <div className="flex-1 min-w-0">
             <div className="text-sm font-semibold truncate">{me?.full_name}</div>
-            <div className="text-xs text-white/50 truncate">{isHr ? 'HR admin' : me?.designation}</div>
+            <div className="text-xs text-white/50 truncate">{isHr ? 'HR' : me?.designation}</div>
           </div>
           <button onClick={onSignOut} className="btn-icon !text-white/60 hover:!text-white hover:!bg-white/10" aria-label="Sign out" title="Sign out"><LogOut className="w-[18px] h-[18px]" /></button>
         </div>
@@ -123,7 +123,7 @@ export default function Layout({ onSignOut, pending }) {
       <Sidebar me={me} pending={pending} onSignOut={onSignOut} />
       <header className="lg:hidden sticky top-0 z-30 bg-bg/85 backdrop-blur-xl safe-top">
         <div className="flex items-center justify-between h-14 px-4 sm:px-6">
-          <span className="flex items-center gap-2"><LogoMark size={30} className="rounded-[8px] dark:ring-1 dark:ring-white/15" /><span className="font-display text-[16px] tracking-tight"><b className="font-extrabold">Perpetual Capital</b> <span className="text-muted font-semibold">HRMS</span></span></span>
+          <NavLink to="/" className="min-w-0 flex rounded-xl" aria-label="Home" title="Go to Home"><Logo size={30} className="[&>span:last-child]:text-[16px]" /></NavLink>
           <NavLink to="/profile" aria-label="My profile"><Avatar name={me?.full_name} size={34} /></NavLink>
         </div>
       </header>
@@ -131,13 +131,12 @@ export default function Layout({ onSignOut, pending }) {
         <div className="lg:ml-[264px] bg-half/15 text-[13px] text-ink/80 px-4 py-1.5 text-center">Demo mode — sample data, nothing is saved to a server.</div>
       )}
       <main className="lg:ml-[264px] pb-tabbar">
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div key={location.pathname} initial={reduce ? false : { opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={reduce ? undefined : { opacity: 0 }} transition={{ duration: 0.18 }}
-            className="mx-auto max-w-[1240px] px-4 sm:px-6 lg:px-10 pt-4 lg:pt-10">
-            {location.pathname.startsWith('/hr') && <HrSubNav pending={pending} />}
-            {outlet}
-          </motion.div>
-        </AnimatePresence>
+        {/* Fade the new page in. No exit animation: "wait" transitions could stall and leave the page blank. */}
+        <motion.div key={location.pathname} initial={reduce ? false : { opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.18 }}
+          className="mx-auto max-w-[1240px] px-4 sm:px-6 lg:px-10 pt-4 lg:pt-10">
+          {location.pathname.startsWith('/hr') && <HrSubNav pending={pending} />}
+          {outlet}
+        </motion.div>
       </main>
       <TabBar me={me} />
     </div>

@@ -57,7 +57,7 @@ export function employeesWorkbook(employees) {
     'Date of birth': e.dob || '', 'Joining date': e.joining_date || '', Aadhaar: e.aadhaar || '', PAN: e.pan || '',
     Address: e.address || '', Department: e.department || '', Designation: e.designation || '',
     'Monthly salary': Number(e.monthly_salary || 0), 'Opening paid leave': Number(e.opening_leave || 0),
-    Role: e.role === 'hr' ? 'HR admin' : 'Employee', Active: e.active ? 'Yes' : 'No',
+    Role: e.role === 'hr' ? 'HR' : 'Employee', Active: e.active ? 'Yes' : 'No',
   }));
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, sheet(rows, { 'Full name': 24, 'Work email': 30, Address: 40 }), 'Employees');

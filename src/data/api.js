@@ -25,9 +25,10 @@ export function friendlyError(err) {
   if (/Password should be at least/i.test(msg)) return 'Use a password of at least 8 characters.';
   if (/rate limit/i.test(msg)) return 'Too many emails sent in a short time. Wait a few minutes and try again.';
   if (/JWT expired|session.*missing/i.test(msg)) return 'Your session has expired. Sign in again.';
+  if (/settings_brand_chk/i.test(msg)) return 'The app name must be 2–60 characters, and the logo must be a smaller image.';
   if (/duplicate key.*emp_code/i.test(msg)) return 'Another employee already has this employee ID.';
   if (/duplicate key.*email/i.test(msg)) return 'Another employee already uses this email.';
-  if (/row-level security|permission denied/i.test(msg)) return 'You don’t have permission to do that. Only HR admins can make this change.';
+  if (/row-level security|permission denied/i.test(msg)) return 'You don’t have permission to do that. Only HR can make this change.';
   return msg.replace(/^ERROR:\s*/, '');
 }
 
@@ -67,6 +68,7 @@ function liveApi() {
       return unwrap(await sb.from('employees').select('*').eq('user_id', user.id).maybeSingle());
     },
     async getSettings() { return unwrap(await sb.from('settings').select('*').eq('id', 1).single()); },
+    async getBranding() { return unwrap(await sb.rpc('public_branding')); },
     async saveSettings(s) { const { id: _i, updated_at: _u, ...rest } = s; return unwrap(await sb.from('settings').update({ ...rest, updated_at: new Date().toISOString() }).eq('id', 1).select().single()); },
     async listOffices() { return unwrap(await sb.from('office_locations').select('*').order('id')); },
     async saveOffice(o) {
@@ -126,7 +128,7 @@ function demoApi() {
   const uid = () => { try { return localStorage.getItem(SESSION); } catch { return null; } };
   const me = () => db.employees.find((e) => e.id === uid());
   const isHr = () => me()?.role === 'hr';
-  const requireHr = () => { if (!isHr()) throw new DemoError('Only HR admins can make this change.'); };
+  const requireHr = () => { if (!isHr()) throw new DemoError('Only HR can make this change.'); };
   const clone = (x) => JSON.parse(JSON.stringify(x));
 
   const api = {
@@ -149,6 +151,7 @@ function demoApi() {
     resetDemo() { localStorage.removeItem(STORE); db = load(); },
     async me() { await wait(120); return me() ? clone(me()) : null; },
     async getSettings() { await wait(120); return clone(db.settings); },
+    async getBranding() { return { app_name: db.settings.app_name, logo_data: db.settings.logo_data }; },
     async saveSettings(s) { requireHr(); await wait(); db.settings = { ...db.settings, ...s }; save(); return clone(db.settings); },
     async listOffices() { await wait(100); return clone(db.offices); },
     async saveOffice(o) {

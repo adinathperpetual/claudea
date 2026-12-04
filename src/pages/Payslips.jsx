@@ -9,22 +9,24 @@ import { api, friendlyError } from '../data/api.js';
 import { monthLabel, fmtDate } from '../lib/dates.js';
 import { inr } from '../lib/money.js';
 import { saveBytes } from '../components/download.js';
+import { useBrand } from '../components/Brand.jsx';
 
-export async function downloadSlip(slip) {
+export async function downloadSlip(slip, brand) {
   const { payslipPdf, payslipFileName } = await import('../lib/payslipPdf.js');
-  saveBytes(await payslipPdf(slip), payslipFileName(slip));
+  saveBytes(await payslipPdf(slip, brand), payslipFileName(slip));
 }
 
 export default function Payslips() {
   const { me } = useApp();
   const toast = useToast();
+  const brand = useBrand();
   const slips = useAsync(() => api.listPayslips({ employeeId: me.id }), [me.id]);
   const [busy, setBusy] = useState(null);
   const latest = slips.data?.[0];
 
   const dl = async (p) => {
     setBusy(p.id);
-    try { await downloadSlip(p.data); toast.success('Payslip downloaded', { detail: monthLabel(p.data.month) }); }
+    try { await downloadSlip(p.data, brand); toast.success('Payslip downloaded', { detail: monthLabel(p.data.month) }); }
     catch (e) { toast.error('Couldn’t create the PDF', { detail: friendlyError(e) }); } finally { setBusy(null); }
   };
 

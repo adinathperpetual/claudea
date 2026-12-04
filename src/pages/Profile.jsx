@@ -38,7 +38,7 @@ export default function Profile() {
         <Avatar name={me.full_name} size={64} />
         <div className="min-w-0">
           <div className="font-display font-extrabold text-xl">{me.full_name}</div>
-          <div className="text-muted">{me.designation}{me.role === 'hr' && ' · HR admin'}</div>
+          <div className="text-muted">{me.designation}{me.role === 'hr' && ' · HR'}</div>
         </div>
       </section>
 

@@ -66,9 +66,12 @@ async function run(width, height, label, dark = false) {
   await page.waitForSelector('role=dialog');
   await shot('08-leave-apply');
   // pick a date 3 weeks out on a weekday
-  const d = new Date(Date.now() + 21 * 864e5); while ([0].includes(d.getDay())) d.setDate(d.getDate() + 1);
-  const iso = d.toISOString().slice(0, 10);
-  await page.fill('#from_date', iso); await page.fill('#to_date', iso);
+  // first date from 3 weeks out that the app accepts (skips week offs and holidays)
+  for (let off = 21; off < 60; off++) {
+    const iso = new Date(Date.now() + off * 864e5).toISOString().slice(0, 10);
+    await page.fill('#from_date', iso); await page.fill('#to_date', iso);
+    if (await page.getByRole('button', { name: 'Send to HR' }).isEnabled()) break;
+  }
   await page.fill('#reason', 'Playwright test');
   await page.getByRole('button', { name: 'Send to HR' }).click();
   await page.waitForSelector('text=Leave request sent to HR');
@@ -85,7 +88,7 @@ async function run(width, height, label, dark = false) {
   // HR
   await page.getByRole('button', { name: 'Sign out' }).last().click();
   await page.waitForSelector('text=Demo mode');
-  await page.getByRole('button', { name: 'HR admin' }).click();
+  await page.getByRole('button', { name: 'HR', exact: true }).click();
   await page.getByRole('button', { name: 'Punch in' }).waitFor();
   await go('/hr', '13-hr-today');
   await go('/hr/employees', '14-hr-employees');
@@ -138,6 +141,19 @@ async function run(width, height, label, dark = false) {
   await page.waitForSelector('text=Location filled in');
   await shot('23-hr-office-form');
   await page.keyboard.press('Escape');
+
+  // In-app navigation (no reload): every menu item must show its page on the first click
+  if (width >= 1024) {
+    for (const [name, h1] of [['Employees', 'Employees'], ['Today', 'Today'], ['My attendance', 'My attendance'], ['Payroll', 'Payroll'], ['Leave', 'Leave'], ['Settings', 'Settings']]) {
+      await page.locator('aside').getByRole('link', { name, exact: true }).click();
+      await page.waitForTimeout(700);
+      const got = (await page.locator('main h1').allTextContents()).join(' | ');
+      const op = await page.locator('main > div').last().evaluate((e) => getComputedStyle(e).opacity);
+      if (got !== h1 || op !== '1') problems.push(`[${label}] menu "${name}" showed "${got}" (opacity ${op})`);
+    }
+    await page.locator('aside a[aria-label="Home"]').click(); await page.waitForTimeout(500);
+    if (!page.url().endsWith('#/')) problems.push(`[${label}] logo click went to ${page.url()}`);
+  }
 
   // keyboard focus is visible
   await page.keyboard.press('Tab');

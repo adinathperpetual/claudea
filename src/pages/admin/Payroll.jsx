@@ -10,6 +10,7 @@ import { todayIST, monthOf, prevMonth, monthStart, monthEnd, monthLabel } from '
 import { buildPayroll } from '../../lib/payroll.js';
 import { inr } from '../../lib/money.js';
 import { saveWorkbook, pdfUrl, saveBytes } from '../../components/download.js';
+import { useBrand } from '../../components/Brand.jsx';
 
 function MoneyInput({ value, onCommit, label }) {
   const [v, setV] = useState(value ? String(value) : '');
@@ -24,6 +25,7 @@ function MoneyInput({ value, onCommit, label }) {
 export default function Payroll() {
   const { settings, holidays } = useApp();
   const toast = useToast();
+  const brand = useBrand();
   const today = todayIST();
   const [ym, setYm] = useState(prevMonth(monthOf(today)));
   const [preview, setPreview] = useState(null);
@@ -51,7 +53,7 @@ export default function Payroll() {
 
   const openPreview = async (s) => {
     const { payslipPdf } = await import('../../lib/payslipPdf.js');
-    const bytes = await payslipPdf(s);
+    const bytes = await payslipPdf(s, brand);
     if (urlRef.current) URL.revokeObjectURL(urlRef.current);
     urlRef.current = pdfUrl(bytes);
     setPreview({ s, url: urlRef.current, bytes });

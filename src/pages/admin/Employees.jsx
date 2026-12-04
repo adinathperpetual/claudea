@@ -59,7 +59,7 @@ function EmployeeForm({ open, initial, onClose, onSaved, existing }) {
         <TextInput label="Address" name="address" value={f.address || ''} onChange={set('address')} className="sm:col-span-2" />
         <TextInput label="Opening paid leave balance" name="opening_leave" type="number" step="0.5" min="0" value={f.opening_leave} onChange={set('opening_leave')} hint="Days carried over from before go-live." />
         <Select label="Role" name="role" value={f.role} onChange={set('role')} hint={f.role === 'hr' ? 'Can see and change everyone’s data.' : 'Sees only their own data.'}>
-          <option value="employee">Employee</option><option value="hr">HR admin</option>
+          <option value="employee">Employee</option><option value="hr">HR</option>
         </Select>
         <div className="sm:col-span-2 rounded-2xl bg-surface-2 px-4 py-1">
           <Toggle checked={f.active} onChange={set('active')} label="Active" hint="Inactive employees can’t sign in and get no payslip." />

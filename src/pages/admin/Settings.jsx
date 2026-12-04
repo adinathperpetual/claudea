@@ -1,5 +1,7 @@
-import { useState } from 'react';
-import { MapPin, Plus, Trash2, Crosshair, ExternalLink, CalendarPlus, Building2 } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { MapPin, Plus, Trash2, Crosshair, ExternalLink, CalendarPlus, Building2, ImageUp, RotateCcw } from 'lucide-react';
+import { DefaultMark } from '../../components/Logo.jsx';
+import { fileToLogo, splitName, DEFAULT_APP_NAME } from '../../components/Brand.jsx';
 import { useApp } from '../../components/AppContext.jsx';
 import { useAsync, getFreshPosition } from '../../components/hooks.js';
 import { useToast } from '../../components/Toast.jsx';
@@ -57,7 +59,14 @@ function OfficeForm({ office, onClose, onSaved }) {
 export default function Settings() {
   const { settings, reloadBase } = useApp();
   const toast = useToast();
-  const [s, setS] = useState({ ...settings, week_offs: settings.week_offs || [0] });
+  const [s, setS] = useState({ ...settings, app_name: settings.app_name || DEFAULT_APP_NAME, logo_data: settings.logo_data || '', week_offs: settings.week_offs || [0] });
+  const fileRef = useRef(null);
+  const pickLogo = async (e) => {
+    const f = e.target.files?.[0]; e.target.value = '';
+    if (!f) return;
+    try { const logo = await fileToLogo(f); setS((x) => ({ ...x, logo_data: logo })); toast.info('Logo ready', { detail: 'Click “Save settings” to apply it everywhere.' }); }
+    catch (x) { toast.error('Couldn’t use that image', { detail: x.message }); }
+  };
   const [err, setErr] = useState({});
   const [busy, setBusy] = useState(false);
   const [office, setOffice] = useState(null);
@@ -70,6 +79,7 @@ export default function Settings() {
   const save = async (e) => {
     e.preventDefault();
     const v = {};
+    if (!(s.app_name?.trim().length >= 2 && s.app_name.trim().length <= 60)) v.app_name = 'Use 2–60 characters, e.g. Perpetual Capital HRMS.';
     if (!s.company_name?.trim()) v.company_name = 'Enter the company name — it’s printed on every payslip.';
     if (s.hr_email && !isEmail(s.hr_email)) v.hr_email = 'Enter a valid email, e.g. careers@perpetualcapital.in';
     if (!(Number(s.leave_per_month) >= 0 && Number(s.leave_per_month) <= 5)) v.leave_per_month = 'Use a number from 0 to 5.';
@@ -79,7 +89,7 @@ export default function Settings() {
     setErr(v); if (Object.keys(v).length) { toast.error('Please fix the highlighted fields'); return; }
     setBusy(true);
     try {
-      await api.saveSettings({ company_name: s.company_name.trim(), company_address: s.company_address || '', hr_email: s.hr_email || '', leave_per_month: Number(s.leave_per_month), go_live_date: s.go_live_date, half_day_hours: Number(s.half_day_hours), full_day_hours: Number(s.full_day_hours), week_offs: s.week_offs });
+      await api.saveSettings({ app_name: s.app_name.trim(), logo_data: s.logo_data || '', company_name: s.company_name.trim(), company_address: s.company_address || '', hr_email: s.hr_email || '', leave_per_month: Number(s.leave_per_month), go_live_date: s.go_live_date, half_day_hours: Number(s.half_day_hours), full_day_hours: Number(s.full_day_hours), week_offs: s.week_offs });
       await reloadBase(); toast.success('Settings saved');
     } catch (x) { toast.error('Couldn’t save settings', { detail: friendlyError(x) }); } finally { setBusy(false); }
   };
@@ -107,6 +117,25 @@ export default function Settings() {
       <div className="grid gap-5 xl:grid-cols-2">
         <form onSubmit={save} noValidate className="card p-5 sm:p-6 space-y-5 xl:row-span-2 self-start">
           <div>
+            <h2 className="section-title">Branding</h2>
+            <p className="hint !mt-0.5">Shown in the menu, sign-in screen, browser tab, payslips and payslip emails.</p>
+            <div className="mt-4 flex flex-wrap items-center gap-4">
+              <div className="w-[72px] h-[72px] rounded-2xl bg-surface-2 border border-line/70 flex items-center justify-center overflow-hidden shrink-0">
+                {s.logo_data ? <img src={s.logo_data} alt="Company logo" className="w-full h-full object-contain bg-white" /> : <DefaultMark size={56} />}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp" className="hidden" onChange={pickLogo} />
+                <button type="button" className="btn-outline" onClick={() => fileRef.current?.click()}><ImageUp className="w-4 h-4" />Upload logo</button>
+                {s.logo_data && <button type="button" className="btn-ghost" onClick={() => setS((x) => ({ ...x, logo_data: '' }))}><RotateCcw className="w-4 h-4" />Use default</button>}
+              </div>
+            </div>
+            <p className="hint">Square images look best. PNG, JPG, SVG or WebP; it’s resized to 256 × 256.</p>
+            <TextInput label="App name" name="app_name" className="mt-4" value={s.app_name} onChange={set('app_name')} error={err.app_name} hint="The last word is shown in a lighter weight, e.g. Perpetual Capital HRMS." />
+            <div className="mt-3 rounded-2xl bg-navy px-4 py-3.5" aria-label="Preview">
+              <PreviewLogo name={s.app_name || DEFAULT_APP_NAME} logo={s.logo_data} />
+            </div>
+          </div>
+          <div className="pt-5 border-t border-line/70">
             <h2 className="section-title">Company</h2>
             <div className="grid gap-4 mt-3">
               <TextInput label="Company name" name="company_name" value={s.company_name} onChange={set('company_name')} error={err.company_name} />
@@ -175,5 +204,15 @@ export default function Settings() {
       </div>
       {office && <OfficeForm office={office} onClose={() => setOffice(null)} onSaved={() => { offices.reload(); reloadBase(); }} />}
     </div>
+  );
+}
+
+function PreviewLogo({ name, logo }) {
+  const [main, last] = splitName(name);
+  return (
+    <span className="inline-flex items-center gap-2.5 min-w-0">
+      {logo ? <img src={logo} alt="" className="w-9 h-9 rounded-[22%] bg-white object-contain" /> : <DefaultMark size={36} />}
+      <span className="font-display text-[17px] text-white truncate"><b className="font-extrabold">{main}</b>{last && <> <span className="font-semibold text-cobalt-300">{last}</span></>}</span>
+    </span>
   );
 }
