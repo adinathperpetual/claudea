@@ -934,6 +934,17 @@ function pageLines(tc){
       return { str: it.str, x: it.transform[4], y: it.transform[5],
                w: it.width || it.str.length * h * 0.5, h };
     });
+  // Some PDFs (e.g. HDFC Securities, pages 2 onwards) draw every piece of text twice, one copy
+  // exactly on top of the other. It looks normal on screen, but the text layer then reads
+  // "82 82 3670.00 3670.00 …", which breaks every trade row. Keep one copy of identical text
+  // at the same position (within 1.5 pt); real table values never sit on top of each other.
+  { const byStr = new Map();
+    const uniq = items.filter(it => {
+      const list = byStr.get(it.str) || [];
+      if (list.some(o => Math.abs(o.x - it.x) <= 1.5 && Math.abs(o.y - it.y) <= 1.5)) return false;
+      list.push(it); byStr.set(it.str, list); return true;
+    });
+    items.length = 0; items.push(...uniq); }
   if (!items.length) return [];
   const med = items.map(i=>i.h).sort((a,b)=>a-b)[Math.floor(items.length/2)] || 8;
   const tol = Math.max(2.5, med * 0.55);
