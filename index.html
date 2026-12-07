@@ -1445,7 +1445,7 @@ function extractIciciSummary(lines){
        quantity × WAP after brokerage = total value
    Columns of the same ISIN + side are then combined (qty summed, WAP weighted).
    The per-trade "Exchange-wise details" section is never read. */
-function extractMotilal(lines){
+function motilalPage(lines, allLines){
   const ISIN_G = new RegExp(ISIN_RE.source, "g");
   const DETAIL = /net\s*rate\s*per\s*unit|exchange\s*-?\s*wise\s*details/i;
   const cut = lines.findIndex(l => DETAIL.test(l.text));
@@ -1519,9 +1519,9 @@ function extractMotilal(lines){
   // across the columns by x-position.
   const names = new Array(N).fill("");
   if (new Set(isins).size === 1){
-    const di = lines.findIndex(l => /security\s*\/?\s*contract\s*description/i.test(l.text));
-    for (let i=di+1; di>=0 && i<Math.min(di+6, lines.length); i++){
-      const w = lines[i].text.split(/\s+/);
+    const di = allLines.findIndex(l => /security\s*\/?\s*contract\s*description/i.test(l.text));
+    for (let i=di+1; di>=0 && i<Math.min(di+6, allLines.length); i++){
+      const w = allLines[i].text.split(/\s+/);
       if (w.filter(x => /^[A-Za-z]{2,}$/.test(x)).length < 2) continue;
       let unit = "";
       for (let k=1; k<=w.length/2 && !unit; k++)
@@ -1570,6 +1570,43 @@ function extractMotilal(lines){
     gross: Math.round((a.grossN / a.qty) * 1e4) / 1e4,
     basis: "After brokerage ✓ verified", conf: "verified", fills: a.fills,
   }));
+}
+
+/* Motilal: each PAGE of the summary table is its own set of columns, so read the summary page by
+   page and combine — a summary that runs onto page 2 or further is read to its last stock. Pages
+   without the summary table (per-trade details, terms) are skipped. */
+function extractMotilal(lines){
+  const pages = new Map();
+  lines.forEach(l => { const k = l.page || 0; if (!pages.has(k)) pages.set(k, []); pages.get(k).push(l); });
+  const isSummary = ls => { const t = ls.map(l => l.text).join("\n"); return /\bWAP\b/.test(t) && /after\s*brokerage/i.test(t); };
+  let groups = pages.size > 1 ? [...pages.values()].filter(isSummary) : [lines];
+  if (!groups.length) groups = [lines];
+  const agg = new Map();
+  for (const g of groups){
+    for (const t of motilalPage(g, lines)){
+      const k = t.isin + "||" + t.side;
+      const a = agg.get(k) || { ...t, qty: 0, notional: 0, grossN: 0, fills: 0 };
+      a.qty += t.qty; a.notional += t.qty * t.wap; a.grossN += t.qty * (isNaN(t.gross) ? t.wap : t.gross); a.fills += t.fills;
+      if (t.scrip && t.scrip !== t.isin && (a.scrip === a.isin || t.scrip.length > a.scrip.length)) a.scrip = t.scrip;
+      agg.set(k, a);
+    }
+  }
+  return [...agg.values()].map(({ notional, grossN, ...t }) => ({ ...t,
+    wap: Math.round(notional / t.qty * 1e4) / 1e4, gross: Math.round(grossN / t.qty * 1e4) / 1e4 }));
+}
+
+/* Safety net for EVERY broker: ISINs printed anywhere on the note that did not become a trade row.
+   Shown as "⚠ Not extracted" under the file and counted in the yellow bar, so a stock is never
+   dropped silently (e.g. on page 2 or later). */
+function missingIsins(lines, trades){
+  const got = new Set(trades.map(t => String(t.isin || "").toUpperCase()).filter(Boolean));
+  const seen = new Set();
+  for (const l of lines)
+    for (const m of String(l.text).matchAll(new RegExp(ISIN_RE.source, "g"))){
+      const c = m[1].toUpperCase();
+      if (/\d$/.test(c) && (c.match(/\d/g) || []).length >= 3) seen.add(c);   // a real ISIN: digits, check digit last
+    }
+  return [...seen].filter(c => !got.has(c));
 }
 
 function extractTradesInner(lines){
@@ -1625,12 +1662,21 @@ function extractTradesInner(lines){
   if (roles.qty == null) return { trades: [], reason: "no-columns", diag };
 
   const raw = [];
-  let pendingName = "", pendingRaw = "", lastName = "", lastIsin = "";
+  let pendingName = "", pendingRaw = "", lastName = "", lastIsin = "", paused = false;
 
   for (let i = head.end + 1; i < lines.length; i++){
     const line = lines[i];
     if (!line.text) continue;
-    if (STRONG_STOP.test(line.text)) break;
+    // A footer ("Authorised Signatory", "computer generated", "Compliance Officer", terms…) is
+    // printed at the end of a PAGE, not only at the end of the note. Pause here and carry on when
+    // the table header repeats or a row with an ISIN appears, so later pages are still read.
+    if (STRONG_STOP.test(line.text)){ paused = true; pendingName = ""; pendingRaw = ""; continue; }
+    if (paused){
+      const rh = findHeader(lines, i);
+      if (rh && rh.start === i){ paused = false; cols = rh.cols; roles = roleColumns(cols); i = rh.end; continue; }
+      if (!ISIN_RE.test(line.text)) continue;
+      paused = false;
+    }
 
     const isinM = line.text.match(ISIN_RE);
     if (!isinM && WEAK_SKIP.test(line.text)){ pendingName = ""; pendingRaw = ""; continue; }
@@ -2160,7 +2206,7 @@ async function readAllLines(doc){
   const out = [];
   for (let p=1; p<=doc.numPages; p++){
     const page = await doc.getPage(p);
-    out.push(...pageLines(await page.getTextContent()));
+    out.push(...pageLines(await page.getTextContent()).map(l => (l.page = p, l)));
   }
   return out;
 }
@@ -2183,13 +2229,14 @@ async function extractFrom(p, opened){
     const lines = await readAllLines(opened.doc);
     const fullText = lines.map(l=>l.text).join("\n");
     const { trades, reason, diag } = extractTrades(lines);
+    const missing = trades.length ? missingIsins(lines, trades) : [];
     const note = trades.length ? "" :
       reason === "no-table" ? (lines.length ? "No trade table found" : "No text layer (scanned image?)")
       : reason === "no-columns" ? "Table found, columns unclear"
       : "Table found, no rows matched";
     return { ...base,
       broker: detectBroker(fullText), client: findClientName(lines), tradeDate: findTradeDate(lines),
-      trades, diag, note, status: trades.length ? "ok" : "warn",
+      trades, diag, note, missing, status: trades.length ? "ok" : "warn",
       lines: lines.slice(0, 500).map(l => l.text),
     };
   } catch(e){ return { ...base, status:"warn", note:"Parse error: " + (e.message||e) }; }
@@ -2202,7 +2249,7 @@ function flatRows(){
     if (r.trades?.length) r.trades.forEach(t => rows.push({
       id:r.id, file:r.file, status:r.status, password:r.password, broker:r.broker,
       scrip:t.scrip, isin:t.isin, side:t.side, qty:t.qty, wap:t.wap, gross:t.gross, basis:t.basis, conf:t.conf, fills:t.fills,
-      client:r.client, acct:r.acct, acctStatus:r.acctStatus, tradeDate:t.tradeDate || r.tradeDate }));
+      client:r.client, acct:r.acct, acctStatus:r.acctStatus, tradeDate:t.tradeDate || r.tradeDate, missing:r.missing }));
     else rows.push({ id:r.id, file:r.file, status:r.status, password:r.password, broker:r.broker,
       scrip:null, isin:"", side:null, qty:null, wap:null, gross:NaN, basis:"", client:r.client, acct:r.acct, acctStatus:r.acctStatus, tradeDate:r.tradeDate, note:r.note });
   });
@@ -2230,6 +2277,7 @@ function renderResults(){
       <div class="fn" style="margin-top:5px">${esc(r.file)}</div>
       ${r.broker?`<div class="pw-used">${esc(r.broker)}</div>`:""}
       ${r.note?`<div class="pw-used">${esc(r.note)}</div>`:""}
+      ${r.missing&&r.missing.length?`<div class="pw-used" style="color:var(--red)" title="Printed on the note, but no trade was extracted for it — check the note">⚠ Not extracted: ${esc(r.missing.join(", "))}</div>`:""}
       ${r.status!=="lock"?`<button class="inspect" data-inspect="${r.id}">🔍 Inspect text</button>`:`<button class="rowbtn lock" data-unlock="${r.id}">🔑 Enter password</button>`}
     </td>
     <td>${r.client?esc(r.client):NF}${
@@ -2923,6 +2971,11 @@ function updateWarnBar(){
   if (noIsin) msgs.push(`${noIsin} row${noIsin>1?"s":""} without an ISIN (the template needs ISIN, NSE symbol or BSE code)`);
   const noDate = flatRows().filter(r => r.scrip && !toISODate(r.tradeDate)).length;
   if (noDate) msgs.push(`${noDate} row${noDate>1?"s":""} without a usable trade date`);
+  const missFiles = state.results.filter(r => r.missing && r.missing.length);
+  if (missFiles.length){
+    const n = missFiles.reduce((k, r) => k + r.missing.length, 0);
+    msgs.push(`${n} stock${n>1?"s":""} printed on ${missFiles.length} note${missFiles.length>1?"s":""} not extracted — see “Not extracted” under the file`);
+  }
   if (!msgs.length){ bar.classList.remove("on"); return; }
   bar.innerHTML = "⚠️ " + msgs.join(" · ") +
     (un.length ? ` — <a href="#" id="openAcctLink" style="color:inherit">add the missing accounts</a>` : "");
