@@ -1,2 +1,6 @@
 desktop/web/
 desktop/dist/
+hrms/node_modules/
+hrms/dist/
+hrms/payslips-out/
+hrms/ui-check-out/
